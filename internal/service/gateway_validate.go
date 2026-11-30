@@ -26,26 +26,65 @@ func (a *App) validateGatewayMerchant(secretKey string) (*model.Merchant, error)
 	return merchant, nil
 }
 
-// validateGatewaySiteA 校验 A 站归属与审核状态，返回规范化域名。
+// validateGatewaySiteA 校验 A 站。Api-Token 已解析为商户；domain 来自 /pay 的 domain。
+// 商户为自动审核时：已有站点只校验归属，没有则按 shopyy 已审核写入 A 站表。
 func (a *App) validateGatewaySiteA(merchant *model.Merchant, merchantSite string) (string, error) {
 	siteDomain, err := normalizeSiteADomain(merchantSite)
 	if err != nil {
 		return "", ErrGatewaySiteInvalid
 	}
 	siteA, err := a.store.FindSiteAByDomain(siteDomain)
-	if err != nil {
-		if isNotFound(err) {
-			return "", ErrGatewaySiteInvalid
-		}
+	if err != nil && !isNotFound(err) {
 		return "", err
 	}
-	if siteA.MerchantID != merchant.ID {
+	if err == nil && siteA != nil {
+		if siteA.MerchantID != merchant.ID {
+			return "", ErrGatewaySiteInvalid
+		}
+		if siteA.Status == model.SiteAStatusDisabled {
+			return "", ErrGatewaySiteInvalid
+		}
+		if merchant.AuditSiteA == model.MerchantAuditSiteAAuto {
+			return siteDomain, nil
+		}
+		if siteA.Status != model.SiteAStatusAudited {
+			return "", ErrGatewaySiteInvalid
+		}
+		return siteDomain, nil
+	}
+	if merchant.AuditSiteA != model.MerchantAuditSiteAAuto {
 		return "", ErrGatewaySiteInvalid
 	}
-	if siteA.Status != model.SiteAStatusAudited {
-		return "", ErrGatewaySiteInvalid
+	if err := a.autoRegisterAuditedSiteA(merchant, siteDomain); err != nil {
+		return "", err
 	}
 	return siteDomain, nil
+}
+
+// autoRegisterAuditedSiteA 自动审核商户首次支付时录入 A 站，框架固定 shopyy。
+func (a *App) autoRegisterAuditedSiteA(merchant *model.Merchant, domain string) error {
+	operator := strings.TrimSpace(merchant.Account)
+	if operator == "" {
+		operator = "gateway"
+	}
+	item := &model.SiteA{
+		MerchantID: merchant.ID,
+		Domain:     domain,
+		Framework:  model.SiteAFrameworkShopyy,
+		Status:     model.SiteAStatusAudited,
+		CreatedBy:  operator,
+		UpdatedBy:  operator,
+	}
+	if err := a.store.CreateSiteA(item); err != nil {
+		exist, findErr := a.store.FindSiteAByDomain(domain)
+		if findErr != nil {
+			return err
+		}
+		if exist.MerchantID != merchant.ID {
+			return ErrGatewaySiteInvalid
+		}
+	}
+	return nil
 }
 
 // validateGatewayChannel 校验通道与平台是否可用。

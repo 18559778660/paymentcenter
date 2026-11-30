@@ -96,7 +96,7 @@ func (a *App) CreateSiteA(req CreateSiteARequest, operator string) (*SiteAListIt
 		return nil, err
 	}
 	status := model.SiteAStatusPending
-	if merchant.AuditSiteA == "auto" {
+	if merchant.AuditSiteA == model.MerchantAuditSiteAAuto {
 		status = model.SiteAStatusAudited
 	}
 	item := &model.SiteA{

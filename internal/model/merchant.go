@@ -6,6 +6,9 @@ const (
 	MerchantStatusDisabled = 0 // 禁用
 	MerchantStatusEnabled  = 1 // 启用
 
+	MerchantAuditSiteAManual = "manual"
+	MerchantAuditSiteAAuto   = "auto"
+
 	// MerchantLimitModeUnified 统一配置（库内存编码，展示文案见 MerchantLimitModeLabels）
 	MerchantLimitModeUnified = "unified"
 )

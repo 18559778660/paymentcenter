@@ -199,8 +199,8 @@ func (a *App) CreateMerchant(req CreateMerchantRequest, operator string) (*Merch
 		autoShip = *req.AutoShip
 	}
 	auditSiteA := req.AuditSiteA
-	if auditSiteA != "auto" {
-		auditSiteA = "manual"
+	if auditSiteA != model.MerchantAuditSiteAAuto {
+		auditSiteA = model.MerchantAuditSiteAManual
 	}
 	holdStatus := 0
 	if req.HoldRate > 0 {
@@ -393,8 +393,8 @@ func (a *App) UpdateMerchant(id uint, req UpdateMerchantRequest, operator string
 	}
 	if req.AuditSiteA != nil {
 		auditSiteA := *req.AuditSiteA
-		if auditSiteA != "auto" {
-			auditSiteA = "manual"
+		if auditSiteA != model.MerchantAuditSiteAAuto {
+			auditSiteA = model.MerchantAuditSiteAManual
 		}
 		merchant.AuditSiteA = auditSiteA
 	}
