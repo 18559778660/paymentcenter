@@ -392,6 +392,7 @@ func (a *App) buildChannelListItem(item model.Channel, platformMap map[uint]mode
 	}
 	out := a.toChannelListItem(item, platformMap)
 	out.AccountCount = int(count)
+	a.fillChannelDailyRecv(&out)
 	return &out, nil
 }
 

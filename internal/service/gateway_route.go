@@ -8,53 +8,61 @@ import (
 	"paymentcenter/internal/store"
 )
 
+// gatewayRoute 网关选中的通道、账号，以及按分组进线时的分组。
+// 金额限制按 分组 → 通道 → 账号 嵌套叠加，目前只启用通道一层。
+type gatewayRoute struct {
+	Channel *model.Channel
+	Account *model.ChannelAccount
+	Group   *model.ChannelGroup
+}
+
 // resolveGatewayRoute 解析网关路由。
-func (a *App) resolveGatewayRoute(q GatewayPayQuery) (*model.Channel, *model.ChannelAccount, error) {
+func (a *App) resolveGatewayRoute(q GatewayPayQuery) (*gatewayRoute, error) {
 	channelName := strings.TrimSpace(q.Channel)
 	groupCode := strings.TrimSpace(q.Group)
 	if channelName == "" && groupCode == "" {
-		return nil, nil, ErrGatewayRouteInvalid
+		return nil, ErrGatewayRouteInvalid
 	}
 	if channelName != "" && groupCode != "" {
-		return nil, nil, ErrGatewayRouteInvalid
+		return nil, ErrGatewayRouteInvalid
 	}
 	if channelName != "" {
 		channel, err := a.store.FindChannelByName(channelName)
 		if err != nil {
 			if isNotFound(err) {
-				return nil, nil, ErrGatewayRouteInvalid
+				return nil, ErrGatewayRouteInvalid
 			}
-			return nil, nil, err
+			return nil, err
 		}
 		account, err := a.pickChannelAccount(channel.ID, nil)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return channel, account, nil
+		return &gatewayRoute{Channel: channel, Account: account}, nil
 	}
 	group, err := a.store.FindChannelGroupByCode(groupCode)
 	if err != nil {
 		if isNotFound(err) {
-			return nil, nil, ErrGatewayRouteInvalid
+			return nil, ErrGatewayRouteInvalid
 		}
-		return nil, nil, err
+		return nil, err
 	}
 	accountIDs, err := a.store.ListChannelGroupMemberAccountIDs(group.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	account, err := a.pickChannelAccount(0, accountIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	channel, err := a.store.GetChannelByID(account.ChannelID)
 	if err != nil {
 		if isNotFound(err) {
-			return nil, nil, ErrGatewayRouteInvalid
+			return nil, ErrGatewayRouteInvalid
 		}
-		return nil, nil, err
+		return nil, err
 	}
-	return channel, account, nil
+	return &gatewayRoute{Channel: channel, Account: account, Group: group}, nil
 }
 
 // pickChannelAccount 选择通道账号。

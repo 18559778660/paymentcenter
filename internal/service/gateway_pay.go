@@ -23,6 +23,8 @@ var (
 	ErrGatewayAccountStripeKeyMissing     = errors.New("gateway account stripe key missing")
 	ErrGatewayAccountWebhookSecretMissing = errors.New("gateway account webhook secret missing")
 	ErrGatewaySiteBFailed                 = errors.New("gateway site b failed")
+	ErrGatewayAmountIntercepted           = errors.New("gateway amount intercepted")
+	ErrGatewayDailyLimitReached           = errors.New("gateway daily limit reached")
 )
 
 // GatewayPayRequest 网关支付内部订单字段（由 A 站入参映射而来）。
@@ -82,11 +84,13 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 	}
 
 	a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeRecord, "开始解析网关路由")
-	channel, account, err := a.resolveGatewayRoute(q)
+	route, err := a.resolveGatewayRoute(q)
 	if err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, "网关路由无效，请检查 channel 或 group 参数")
 		return CreateOrderResponse{}, err
 	}
+	channel := route.Channel
+	account := route.Account
 	platform, err := a.validateGatewayChannel(channel)
 	if err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, "通道已禁用")
@@ -106,6 +110,21 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 	}
 	a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeRecord,
 		"通道账号 ["+strconv.FormatUint(uint64(account.ID), 10)+"] 验证通过")
+
+	limitedAmount, limitLog, err := a.applyAmountLimits(req.Amount, req.Currency, collectAmountLimitRules(route))
+	if err != nil {
+		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
+		return CreateOrderResponse{}, err
+	}
+	if limitLog != "" {
+		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeRecord, limitLog)
+	}
+	req.Amount = limitedAmount
+
+	if err := a.applyDailyLimits(req.Amount, req.Currency, collectDailyLimitRules(route)); err != nil {
+		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
+		return CreateOrderResponse{}, err
+	}
 
 	now := time.Now().UTC()
 	orderID := "pc_" + strconv.FormatInt(now.UnixNano(), 10)

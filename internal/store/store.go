@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -215,6 +216,33 @@ func (s *MySQLStore) SumPaidOrderAmountsByCurrency() ([]OrderPaidAmountByCurrenc
 		Group("UPPER(currency)").
 		Scan(&rows).Error
 	return rows, err
+}
+
+// DailyOrderWindowFilter 日限/日收统计窗口。
+type DailyOrderWindowFilter struct {
+	Since     time.Time
+	Channel   string
+	AccountID uint
+	Statuses  []model.OrderStatus
+}
+
+// ListOrdersInDailyWindow 窗口内指定状态的订单，只取日限统计需要的字段。
+func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]model.Order, error) {
+	q := s.db.Model(&model.Order{}).
+		Select("id, channel, channel_account_id, amount, currency, status, updated_at").
+		Where("updated_at >= ?", filter.Since)
+	if filter.Channel != "" {
+		q = q.Where("channel = ?", filter.Channel)
+	}
+	if filter.AccountID > 0 {
+		q = q.Where("channel_account_id = ?", filter.AccountID)
+	}
+	if len(filter.Statuses) > 0 {
+		q = q.Where("status IN ?", filter.Statuses)
+	}
+	var list []model.Order
+	err := q.Find(&list).Error
+	return list, err
 }
 
 // OrderLogListFilter 订单日志列表筛选。
@@ -1059,10 +1087,10 @@ func (s *MySQLStore) BatchUpdateSiteAStatus(ids []uint, status, operator string)
 
 // SiteBListFilter B 站列表筛选。
 type SiteBListFilter struct {
-	ID       *uint
-	Domain   string
-	Remark   string
-	Status   *bool
+	ID         *uint
+	Domain     string
+	Remark     string
+	Status     *bool
 	PlatformID *uint
 }
 
@@ -1179,11 +1207,11 @@ type ChannelAccountListFilter struct {
 	ChannelID      *uint
 	SiteBID        *uint
 	ChannelName    string
-	Alias        string
-	Remark       string
-	CreatedFrom  string
-	CreatedTo    string
-	GroupID      *uint
+	Alias          string
+	Remark         string
+	CreatedFrom    string
+	CreatedTo      string
+	GroupID        *uint
 	AssignedUserID *uint
 	ListFilter     string
 }

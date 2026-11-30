@@ -1,0 +1,186 @@
+package service
+
+import (
+	"fmt"
+	"time"
+
+	"paymentcenter/internal/model"
+	"paymentcenter/internal/store"
+)
+
+// beijingLocation 日限窗口按北京时间切天；账号后续用 ResetHour。
+var beijingLocation = func() *time.Location {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("CST", 8*3600)
+	}
+	return loc
+}()
+
+// dailyLimitRule 一层日限。通道 / 账号 / 分组字段相同，金额按 USD。
+type dailyLimitRule struct {
+	Source         string
+	OrderLimit     int
+	AmountLimitUSD float64
+	ResetHour      int
+	ScopeChannel   string
+	ScopeAccountID uint
+}
+
+func dailyLimitRuleFromChannel(ch *model.Channel) dailyLimitRule {
+	if ch == nil {
+		return dailyLimitRule{}
+	}
+	return dailyLimitRule{
+		Source:         "通道",
+		OrderLimit:     ch.DailyOrderLimit,
+		AmountLimitUSD: ch.DailyAmountLimit,
+		ResetHour:      0,
+		ScopeChannel:   ch.Name,
+	}
+}
+
+func dailyLimitRuleFromAccount(account *model.ChannelAccount) dailyLimitRule {
+	if account == nil {
+		return dailyLimitRule{}
+	}
+	return dailyLimitRule{
+		Source:         "通道账号",
+		OrderLimit:     account.DailyOrderLimit,
+		AmountLimitUSD: account.DailyAmountLimit,
+		ResetHour:      account.ResetHour,
+		ScopeAccountID: account.ID,
+	}
+}
+
+func dailyLimitRuleFromGroup(group *model.ChannelGroup) dailyLimitRule {
+	if group == nil {
+		return dailyLimitRule{}
+	}
+	return dailyLimitRule{
+		Source:         "通道分组",
+		OrderLimit:     group.DailyOrderLimit,
+		AmountLimitUSD: group.DailyAmountLimit,
+		ResetHour:      0,
+	}
+}
+
+func (r dailyLimitRule) enabled() bool {
+	return r.Source != "" && (r.OrderLimit > 0 || r.AmountLimitUSD > 0)
+}
+
+const (
+	enableGroupDailyLimit   = false // 后续打开：?group= 走分组日限
+	enableAccountDailyLimit = false // 后续打开：叠加上抽中账号的日限
+)
+
+// collectDailyLimitRules 与金额限制同一套进线：通道+账号 或 分组+账号。
+// 目前只启用通道；?group= 先不套通道日限。
+func collectDailyLimitRules(route *gatewayRoute) []dailyLimitRule {
+	if route == nil {
+		return nil
+	}
+	rules := make([]dailyLimitRule, 0, 3)
+	if enableGroupDailyLimit && route.Group != nil {
+		rules = append(rules, dailyLimitRuleFromGroup(route.Group))
+	}
+	if route.Group == nil && route.Channel != nil {
+		rules = append(rules, dailyLimitRuleFromChannel(route.Channel))
+	}
+	if enableAccountDailyLimit && route.Account != nil {
+		rules = append(rules, dailyLimitRuleFromAccount(route.Account))
+	}
+	return rules
+}
+
+// applyDailyLimits 按日限单数、日限金额拦截。0 表示这层不限制。
+func (a *App) applyDailyLimits(amountMinor int64, payCurrency string, rules []dailyLimitRule) error {
+	for _, rule := range rules {
+		if !rule.enabled() {
+			continue
+		}
+		if err := a.applyDailyLimitRule(amountMinor, payCurrency, rule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) applyDailyLimitRule(amountMinor int64, payCurrency string, rule dailyLimitRule) error {
+	recv, err := a.dailyWindowUsage(rule, []model.OrderStatus{
+		model.OrderStatusPaid,
+		model.OrderStatusPending,
+	})
+	if err != nil {
+		return err
+	}
+	if rule.OrderLimit > 0 && recv.Count >= rule.OrderLimit {
+		return fmt.Errorf("%w: %s日限单数 %d", ErrGatewayDailyLimitReached, rule.Source, rule.OrderLimit)
+	}
+	orderUSD := roundMoney2(a.convertMajorAmount(stripeMinorToMajor(amountMinor, payCurrency), payCurrency, "USD"))
+	if rule.AmountLimitUSD > 0 && recv.AmountUSD+orderUSD > rule.AmountLimitUSD+amountLimitMoneyEpsilon {
+		return fmt.Errorf("%w: %s日限金额 %.2f USD", ErrGatewayDailyLimitReached, rule.Source, rule.AmountLimitUSD)
+	}
+	return nil
+}
+
+type dailyRecvStat struct {
+	Count     int
+	AmountUSD float64
+}
+
+func (a *App) dailyWindowUsage(rule dailyLimitRule, statuses []model.OrderStatus) (dailyRecvStat, error) {
+	since := dailyWindowStart(time.Now(), rule.ResetHour)
+	orders, err := a.store.ListOrdersInDailyWindow(store.DailyOrderWindowFilter{
+		Since:     since,
+		Channel:   rule.ScopeChannel,
+		AccountID: rule.ScopeAccountID,
+		Statuses:  statuses,
+	})
+	if err != nil {
+		return dailyRecvStat{}, err
+	}
+	return a.sumDailyRecv(orders), nil
+}
+
+func (a *App) sumDailyRecv(orders []model.Order) dailyRecvStat {
+	var stat dailyRecvStat
+	for _, order := range orders {
+		stat.Count++
+		stat.AmountUSD += a.convertMajorAmount(stripeMinorToMajor(order.Amount, order.Currency), order.Currency, "USD")
+	}
+	stat.AmountUSD = roundMoney2(stat.AmountUSD)
+	return stat
+}
+
+func (a *App) fillChannelDailyRecv(row *ChannelListItem) {
+	if row == nil {
+		return
+	}
+	stat, err := a.dailyWindowUsage(dailyLimitRule{
+		Source:       "通道",
+		ScopeChannel: row.Name,
+		ResetHour:    0,
+	}, []model.OrderStatus{model.OrderStatusPaid})
+	if err != nil {
+		return
+	}
+	row.DailyRecvCount = stat.Count
+	row.DailyRecvAmount = stat.AmountUSD
+}
+
+// dailyWindowStart 北京时间当日 ResetHour 点；已过该点用今天，否则用昨天。
+func dailyWindowStart(now time.Time, resetHour int) time.Time {
+	if resetHour < 0 {
+		resetHour = 0
+	}
+	if resetHour > 23 {
+		resetHour = 23
+	}
+	nowBJ := now.In(beijingLocation)
+	start := time.Date(nowBJ.Year(), nowBJ.Month(), nowBJ.Day(), resetHour, 0, 0, 0, beijingLocation)
+	if nowBJ.Before(start) {
+		start = start.Add(-24 * time.Hour)
+	}
+	return start
+}
