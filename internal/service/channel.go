@@ -34,7 +34,6 @@ type ChannelListItem struct {
 	DailyAmountLimit  float64  `json:"dailyAmountLimit"`
 	DailyRecvCount    int      `json:"dailyRecvCount"`
 	DailyRecvAmount   float64  `json:"dailyRecvAmount"`
-	InterceptMode     string   `json:"interceptMode"`
 	InterceptCurrency string   `json:"interceptCurrency"`
 	InterceptMax      float64  `json:"interceptMax"`
 	InterceptMin      float64  `json:"interceptMin"`
@@ -194,7 +193,6 @@ func (a *App) CreateChannel(req CreateChannelRequest, operator string) (*Channel
 		PackageName:       "",
 		DailyOrderLimit:   0,
 		DailyAmountLimit:  0,
-		InterceptMode:     "reset",
 		InterceptCurrency: "USD",
 		InterceptMax:      0,
 		InterceptMin:      0,
@@ -216,7 +214,7 @@ func (a *App) CreateChannel(req CreateChannelRequest, operator string) (*Channel
 		SuccessCount:      0,
 		FailAutoClose:     0,
 		MutualHoldAmount:  0,
-		AmountLimitMode:   "single",
+		AmountLimitMode:   "reset",
 		CalcCurrency:      "USD",
 		AllowCountries:    model.StringList{},
 		PreferCountries:   model.StringList{},
@@ -311,7 +309,7 @@ func (a *App) UpdateChannelLimits(id uint, req UpdateChannelLimitsRequest, opera
 	item.DailyAmountLimit = req.DailyAmountLimit
 	item.PayFrequency = req.PayFrequency
 	item.FailCount = req.FailCount
-	item.AmountLimitMode = defaultString(req.AmountLimitMode, "single")
+	item.AmountLimitMode = defaultString(req.AmountLimitMode, "reset")
 	item.InterceptMax = req.InterceptMax
 	item.Currencies = model.StringList(req.Currencies)
 	item.AllowCountries = model.StringList(req.AllowCountries)
@@ -428,7 +426,6 @@ func (a *App) toChannelListItem(item model.Channel, platformMap map[uint]model.P
 		DailyAmountLimit:  item.DailyAmountLimit,
 		DailyRecvCount:    0,
 		DailyRecvAmount:   0,
-		InterceptMode:     item.InterceptMode,
 		InterceptCurrency: item.InterceptCurrency,
 		InterceptMax:      item.InterceptMax,
 		InterceptMin:      item.InterceptMin,

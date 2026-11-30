@@ -33,7 +33,7 @@ type ChannelGroupListItem struct {
 	PayFrequencyDays      int      `json:"payFrequencyDays"`
 	FailLimitCount        int      `json:"failLimitCount"`
 	SuccessLimitCount     int      `json:"successLimitCount"`
-	InterceptMode         string   `json:"interceptMode"`
+	AmountLimitMode       string   `json:"amountLimitMode"`
 	InterceptCurrency     string   `json:"interceptCurrency"`
 	InterceptMax          float64  `json:"interceptMax"`
 	InterceptMin          float64  `json:"interceptMin"`
@@ -69,7 +69,7 @@ type CreateChannelGroupRequest struct {
 	PayFrequencyDays  int      `json:"payFrequencyDays"`
 	FailLimitCount    int      `json:"failLimitCount"`
 	SuccessLimitCount int      `json:"successLimitCount"`
-	InterceptMode     string   `json:"interceptMode"`
+	AmountLimitMode   string   `json:"amountLimitMode"`
 	InterceptCurrency string   `json:"interceptCurrency"`
 	InterceptMax      float64  `json:"interceptMax"`
 	InterceptMin      float64  `json:"interceptMin"`
@@ -91,7 +91,7 @@ type UpdateChannelGroupRequest struct {
 	PayFrequencyDays  int      `json:"payFrequencyDays"`
 	FailLimitCount    int      `json:"failLimitCount"`
 	SuccessLimitCount int      `json:"successLimitCount"`
-	InterceptMode     string   `json:"interceptMode"`
+	AmountLimitMode   string   `json:"amountLimitMode"`
 	InterceptCurrency string   `json:"interceptCurrency"`
 	InterceptMax      float64  `json:"interceptMax"`
 	InterceptMin      float64  `json:"interceptMin"`
@@ -164,7 +164,7 @@ func (a *App) CreateChannelGroup(req CreateChannelGroupRequest, operator string)
 		PayFrequencyDays:  req.PayFrequencyDays,
 		FailLimitCount:    req.FailLimitCount,
 		SuccessLimitCount: req.SuccessLimitCount,
-		InterceptMode:     req.InterceptMode,
+		AmountLimitMode:   req.AmountLimitMode,
 		InterceptCurrency: req.InterceptCurrency,
 		InterceptMax:      req.InterceptMax,
 		InterceptMin:      req.InterceptMin,
@@ -200,7 +200,7 @@ func (a *App) UpdateChannelGroup(id uint, req UpdateChannelGroupRequest, operato
 		PayFrequencyDays:  req.PayFrequencyDays,
 		FailLimitCount:    req.FailLimitCount,
 		SuccessLimitCount: req.SuccessLimitCount,
-		InterceptMode:     req.InterceptMode,
+		AmountLimitMode:   req.AmountLimitMode,
 		InterceptCurrency: req.InterceptCurrency,
 		InterceptMax:      req.InterceptMax,
 		InterceptMin:      req.InterceptMin,
@@ -370,7 +370,7 @@ func (a *App) toChannelGroupListItem(item model.ChannelGroup) (ChannelGroupListI
 		PayFrequencyDays:      item.PayFrequency,
 		FailLimitCount:        item.FailCount,
 		SuccessLimitCount:     item.SuccessCount,
-		InterceptMode:         item.AmountLimitMode,
+		AmountLimitMode:       item.AmountLimitMode,
 		InterceptCurrency:     item.CalcCurrency,
 		InterceptMax:          item.InterceptMax,
 		InterceptMin:          item.InterceptMin,
@@ -398,7 +398,7 @@ type channelGroupLimitsPayload struct {
 	PayFrequencyDays  int
 	FailLimitCount    int
 	SuccessLimitCount int
-	InterceptMode     string
+	AmountLimitMode   string
 	InterceptCurrency string
 	InterceptMax      float64
 	InterceptMin      float64
@@ -417,7 +417,7 @@ func applyChannelGroupLimits(item *model.ChannelGroup, payload channelGroupLimit
 	item.PayFrequency = payload.PayFrequencyDays
 	item.FailCount = payload.FailLimitCount
 	item.SuccessCount = payload.SuccessLimitCount
-	item.AmountLimitMode = defaultString(payload.InterceptMode, "reset")
+	item.AmountLimitMode = defaultString(payload.AmountLimitMode, "reset")
 	item.CalcCurrency = defaultString(payload.InterceptCurrency, "USD")
 	item.InterceptMax = payload.InterceptMax
 	item.InterceptMin = payload.InterceptMin

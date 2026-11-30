@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	ErrChannelAccountNotFound           = errors.New("channel account not found")
-	ErrChannelAccountNoInvalid          = errors.New("channel account no invalid")
-	ErrChannelAccountChannelInvalid    = errors.New("channel account channel invalid")
-	ErrChannelAccountSiteBInvalid      = errors.New("channel account site b invalid")
-	ErrChannelAccountChannelSiteBExists = errors.New("channel account channel site b exists")
+	ErrChannelAccountNotFound              = errors.New("channel account not found")
+	ErrChannelAccountNoInvalid             = errors.New("channel account no invalid")
+	ErrChannelAccountChannelInvalid        = errors.New("channel account channel invalid")
+	ErrChannelAccountSiteBInvalid          = errors.New("channel account site b invalid")
+	ErrChannelAccountChannelSiteBExists    = errors.New("channel account channel site b exists")
 	ErrChannelAccountSuccessSettingInvalid = errors.New("channel account success setting invalid")
 	ErrChannelAccountGroupBound            = errors.New("channel account group bound")
 	ErrChannelAccountAppIDMissing          = errors.New("channel account app id missing")
@@ -33,7 +33,7 @@ type ChannelAccountListItem struct {
 	Alias             string   `json:"alias"`
 	Remark            string   `json:"remark"`
 	PaymentMethod     string   `json:"paymentMethod"`
-	GroupNames          []string `json:"groupNames"`
+	GroupNames        []string `json:"groupNames"`
 	AssignedUser      string   `json:"assignedUser"`
 	TotalReceived     float64  `json:"totalReceived"`
 	Status            bool     `json:"status"`
@@ -43,7 +43,6 @@ type ChannelAccountListItem struct {
 	DailyAmountLimit  float64  `json:"dailyAmountLimit"`
 	DailyRecvCount    int      `json:"dailyRecvCount"`
 	DailyRecvAmount   float64  `json:"dailyRecvAmount"`
-	InterceptMode     string   `json:"interceptMode"`
 	InterceptCurrency string   `json:"interceptCurrency"`
 	InterceptMax      float64  `json:"interceptMax"`
 	InterceptMin      float64  `json:"interceptMin"`
@@ -78,18 +77,18 @@ type ChannelAccountListItem struct {
 
 // ChannelAccountListQuery 列表筛选。
 type ChannelAccountListQuery struct {
-	ID           *uint
-	ChannelID    *uint
-	ChannelName  string
-	Alias        string
-	Remark       string
-	CreatedFrom  string
-	CreatedTo    string
-	GroupID          *uint
-	AssignedUserID   *uint
-	ListFilter       string
-	ScopeUserID      uint
-	ScopeUserType    string
+	ID             *uint
+	ChannelID      *uint
+	ChannelName    string
+	Alias          string
+	Remark         string
+	CreatedFrom    string
+	CreatedTo      string
+	GroupID        *uint
+	AssignedUserID *uint
+	ListFilter     string
+	ScopeUserID    uint
+	ScopeUserType  string
 }
 
 // CreateChannelAccountRequest 新增通道账号。
@@ -263,7 +262,6 @@ func (a *App) CreateChannelAccount(req CreateChannelAccountRequest, operator str
 		ResetTimezone:     "北京重置时间",
 		DailyOrderLimit:   req.DailyOrderLimit,
 		DailyAmountLimit:  req.DailyAmountLimit,
-		InterceptMode:     "reset",
 		InterceptCurrency: calcCurrency,
 		AmountLimitMode:   "reset",
 		CalcCurrency:      calcCurrency,
@@ -364,9 +362,7 @@ func (a *App) UpdateChannelAccountLimits(id uint, req UpdateChannelAccountLimits
 	item.Currencies = model.StringList(req.Currencies)
 	item.SuccessCountLimit = req.SuccessCountLimit
 	item.AllowCountries = model.StringList(req.AllowCountries)
-	amountLimitMode := defaultString(req.AmountLimitMode, "reset")
-	item.AmountLimitMode = amountLimitMode
-	item.InterceptMode = amountLimitMode
+	item.AmountLimitMode = defaultString(req.AmountLimitMode, "reset")
 	item.InterceptMax = req.InterceptMax
 	item.AllowCardTypes = model.StringList(req.AllowCardTypes)
 	item.DisableCardBrands = model.StringList(req.DisableCardBrands)
@@ -545,7 +541,6 @@ func toChannelAccountListItem(item model.ChannelAccount, channelMap map[uint]str
 		DailyAmountLimit:  item.DailyAmountLimit,
 		DailyRecvCount:    item.DailyRecvCount,
 		DailyRecvAmount:   item.DailyRecvAmount,
-		InterceptMode:     item.InterceptMode,
 		InterceptCurrency: item.InterceptCurrency,
 		InterceptMax:      item.InterceptMax,
 		InterceptMin:      item.InterceptMin,

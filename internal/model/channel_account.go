@@ -21,7 +21,6 @@ type ChannelAccount struct {
 	DailyAmountLimit  float64    `gorm:"column:daily_amount_limit;type:decimal(18,2);not null;default:0;comment:日限金额USD" json:"daily_amount_limit"`
 	DailyRecvCount    int        `gorm:"column:daily_recv_count;not null;default:0;comment:日收笔数" json:"daily_recv_count"`
 	DailyRecvAmount   float64    `gorm:"column:daily_recv_amount;type:decimal(18,2);not null;default:0;comment:日收金额USD" json:"daily_recv_amount"`
-	InterceptMode     string     `gorm:"column:intercept_mode;type:varchar(16);not null;default:'reset';comment:拦截模式" json:"intercept_mode"`
 	InterceptCurrency string     `gorm:"column:intercept_currency;type:varchar(16);not null;default:'USD';comment:拦截货币" json:"intercept_currency"`
 	InterceptMax      float64    `gorm:"column:intercept_max;type:decimal(18,2);not null;default:0;comment:拦截最大金额" json:"intercept_max"`
 	InterceptMin      float64    `gorm:"column:intercept_min;type:decimal(18,2);not null;default:0;comment:拦截最小金额" json:"intercept_min"`

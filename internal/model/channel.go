@@ -21,8 +21,6 @@ type Channel struct {
 	DailyOrderLimit int `gorm:"column:daily_order_limit;not null;default:0;comment:日限单数" json:"daily_order_limit"`
 	// DailyAmountLimit 日限金额，单位 USD，0 表示不限制。
 	DailyAmountLimit float64 `gorm:"column:daily_amount_limit;type:decimal(18,2);not null;default:0;comment:日限金额USD" json:"daily_amount_limit"`
-	// InterceptMode 拦截模式：reset 重置、keep 保持。
-	InterceptMode string `gorm:"column:intercept_mode;type:varchar(16);not null;default:'reset';comment:拦截模式" json:"intercept_mode"`
 	// InterceptCurrency 拦截金额使用的货币代码。
 	InterceptCurrency string `gorm:"column:intercept_currency;type:varchar(16);not null;default:'USD';comment:拦截货币" json:"intercept_currency"`
 	// InterceptMax 拦截最大金额。
@@ -65,8 +63,8 @@ type Channel struct {
 	FailAutoClose int `gorm:"column:fail_auto_close;not null;default:0;comment:失败自动关闭" json:"fail_auto_close"`
 	// MutualHoldAmount 互抛限制金额，单位 USD。
 	MutualHoldAmount float64 `gorm:"column:mutual_hold_amount;type:decimal(18,2);not null;default:0;comment:互抛限制金额USD" json:"mutual_hold_amount"`
-	// AmountLimitMode 金额限制模式：single 重置、intercept 拦截。
-	AmountLimitMode string `gorm:"column:amount_limit_mode;type:varchar(16);not null;default:'single';comment:金额限制模式" json:"amount_limit_mode"`
+	// AmountLimitMode 金额限制模式：reset 重置、intercept 拦截。
+	AmountLimitMode string `gorm:"column:amount_limit_mode;type:varchar(16);not null;default:'reset';comment:金额限制模式" json:"amount_limit_mode"`
 	// CalcCurrency 金额计算使用的货币代码。
 	CalcCurrency string `gorm:"column:calc_currency;type:varchar(16);not null;default:'USD';comment:计算货币" json:"calc_currency"`
 	// AllowCountries 仅支持的国家代码列表。
