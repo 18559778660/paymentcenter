@@ -65,7 +65,7 @@ type Channel struct {
 	FailAutoClose int `gorm:"column:fail_auto_close;not null;default:0;comment:失败自动关闭" json:"fail_auto_close"`
 	// MutualHoldAmount 互抛限制金额，单位 USD。
 	MutualHoldAmount float64 `gorm:"column:mutual_hold_amount;type:decimal(18,2);not null;default:0;comment:互抛限制金额USD" json:"mutual_hold_amount"`
-	// AmountLimitMode 金额限制模式：single 单笔、intercept 拦截。
+	// AmountLimitMode 金额限制模式：single 重置、intercept 拦截。
 	AmountLimitMode string `gorm:"column:amount_limit_mode;type:varchar(16);not null;default:'single';comment:金额限制模式" json:"amount_limit_mode"`
 	// CalcCurrency 金额计算使用的货币代码。
 	CalcCurrency string `gorm:"column:calc_currency;type:varchar(16);not null;default:'USD';comment:计算货币" json:"calc_currency"`
