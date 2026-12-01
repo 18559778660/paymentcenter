@@ -19,12 +19,13 @@ var beijingLocation = func() *time.Location {
 
 // dailyLimitRule 一层日限。通道 / 账号 / 分组字段相同，金额按 USD。
 type dailyLimitRule struct {
-	Source         string
-	OrderLimit     int
-	AmountLimitUSD float64
-	ResetHour      int
-	ScopeChannel   string
-	ScopeAccountID uint
+	Source          string
+	OrderLimit      int
+	AmountLimitUSD  float64
+	ResetHour       int
+	ScopeChannel    string
+	ScopeAccountID  uint
+	ScopeAccountIDs []uint
 }
 
 func dailyLimitRuleFromChannel(ch *model.Channel) dailyLimitRule {
@@ -53,15 +54,16 @@ func dailyLimitRuleFromAccount(account *model.ChannelAccount) dailyLimitRule {
 	}
 }
 
-func dailyLimitRuleFromGroup(group *model.ChannelGroup) dailyLimitRule {
+func dailyLimitRuleFromGroup(group *model.ChannelGroup, accountIDs []uint) dailyLimitRule {
 	if group == nil {
 		return dailyLimitRule{}
 	}
 	return dailyLimitRule{
-		Source:         "通道分组",
-		OrderLimit:     group.DailyOrderLimit,
-		AmountLimitUSD: group.DailyAmountLimit,
-		ResetHour:      0,
+		Source:          "通道分组",
+		OrderLimit:      group.DailyOrderLimit,
+		AmountLimitUSD:  group.DailyAmountLimit,
+		ResetHour:       0,
+		ScopeAccountIDs: append([]uint(nil), accountIDs...),
 	}
 }
 
@@ -70,8 +72,8 @@ func (r dailyLimitRule) enabled() bool {
 }
 
 const (
-	enableGroupDailyLimit   = false // 后续打开：?group= 走分组日限
-	enableAccountDailyLimit = true  // 抽中账号后叠加账号日限，按账号重置时间切天
+	enableGroupDailyLimit   = true // ?group= 走分组日限（组内账号合计），不套通道
+	enableAccountDailyLimit = true // 抽中账号后叠加账号日限，按账号重置时间切天
 )
 
 // collectDailyLimitRules 与金额限制同一套进线：通道+账号 或 分组+账号。
@@ -82,7 +84,7 @@ func collectDailyLimitRules(route *gatewayRoute) []dailyLimitRule {
 	}
 	rules := make([]dailyLimitRule, 0, 3)
 	if enableGroupDailyLimit && route.Group != nil {
-		rules = append(rules, dailyLimitRuleFromGroup(route.Group))
+		rules = append(rules, dailyLimitRuleFromGroup(route.Group, route.GroupAccountIDs))
 	}
 	if route.Group == nil && route.Channel != nil {
 		rules = append(rules, dailyLimitRuleFromChannel(route.Channel))
@@ -130,12 +132,16 @@ type dailyRecvStat struct {
 }
 
 func (a *App) dailyWindowUsage(rule dailyLimitRule, statuses []model.OrderStatus) (dailyRecvStat, error) {
+	if rule.ScopeChannel == "" && rule.ScopeAccountID == 0 && len(rule.ScopeAccountIDs) == 0 {
+		return dailyRecvStat{}, nil
+	}
 	since := dailyWindowStart(time.Now(), rule.ResetHour)
 	orders, err := a.store.ListOrdersInDailyWindow(store.DailyOrderWindowFilter{
-		Since:     since,
-		Channel:   rule.ScopeChannel,
-		AccountID: rule.ScopeAccountID,
-		Statuses:  statuses,
+		Since:      since,
+		Channel:    rule.ScopeChannel,
+		AccountID:  rule.ScopeAccountID,
+		AccountIDs: rule.ScopeAccountIDs,
+		Statuses:   statuses,
 	})
 	if err != nil {
 		return dailyRecvStat{}, err
@@ -161,6 +167,22 @@ func (a *App) fillChannelDailyRecv(row *ChannelListItem) {
 		Source:       "通道",
 		ScopeChannel: row.Name,
 		ResetHour:    0,
+	}, []model.OrderStatus{model.OrderStatusPaid})
+	if err != nil {
+		return
+	}
+	row.DailyRecvCount = stat.Count
+	row.DailyRecvAmount = stat.AmountUSD
+}
+
+func (a *App) fillGroupDailyRecv(row *ChannelGroupListItem, accountIDs []uint) {
+	if row == nil || len(accountIDs) == 0 {
+		return
+	}
+	stat, err := a.dailyWindowUsage(dailyLimitRule{
+		Source:          "通道分组",
+		ScopeAccountIDs: accountIDs,
+		ResetHour:       0,
 	}, []model.OrderStatus{model.OrderStatusPaid})
 	if err != nil {
 		return

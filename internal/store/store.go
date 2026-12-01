@@ -220,10 +220,11 @@ func (s *MySQLStore) SumPaidOrderAmountsByCurrency() ([]OrderPaidAmountByCurrenc
 
 // DailyOrderWindowFilter 日限/日收统计窗口。
 type DailyOrderWindowFilter struct {
-	Since     time.Time
-	Channel   string
-	AccountID uint
-	Statuses  []model.OrderStatus
+	Since      time.Time
+	Channel    string
+	AccountID  uint
+	AccountIDs []uint
+	Statuses   []model.OrderStatus
 }
 
 // ListOrdersInDailyWindow 窗口内指定状态的订单，只取日限统计需要的字段。
@@ -240,6 +241,8 @@ func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]m
 	}
 	if filter.AccountID > 0 {
 		q = q.Where("channel_account_id = ?", filter.AccountID)
+	} else if len(filter.AccountIDs) > 0 {
+		q = q.Where("channel_account_id IN ?", filter.AccountIDs)
 	}
 	if len(filter.Statuses) > 0 {
 		q = q.Where("status IN ?", filter.Statuses)
@@ -260,6 +263,8 @@ func (s *MySQLStore) CountOrdersInDailyWindow(filter DailyOrderWindowFilter) (in
 	}
 	if filter.AccountID > 0 {
 		q = q.Where("channel_account_id = ?", filter.AccountID)
+	} else if len(filter.AccountIDs) > 0 {
+		q = q.Where("channel_account_id IN ?", filter.AccountIDs)
 	}
 	if len(filter.Statuses) > 0 {
 		q = q.Where("status IN ?", filter.Statuses)

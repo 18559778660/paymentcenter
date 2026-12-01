@@ -139,6 +139,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			// 账号分配
 			authed.GET("/assign-users", assignUserController.List)
 			authed.POST("/assign-users", assignUserController.Create)
+			authed.PUT("/assign-users/:id/password", assignUserController.ResetPassword)
 			authed.GET("/assign-users/:id/accounts", assignUserController.ListAccounts)
 			authed.PUT("/assign-users/:id/accounts/:accountId/assignment", assignUserController.SetAccountAssignment)
 

@@ -9,11 +9,12 @@ import (
 )
 
 // gatewayRoute 网关选中的通道、账号，以及按分组进线时的分组。
-// 金额限制按 分组 → 通道 → 账号 嵌套叠加，目前只启用通道一层。
+// 金额限制按 分组 → 通道 → 账号 嵌套叠加；?group= 跳过通道，走分组+账号。
 type gatewayRoute struct {
-	Channel *model.Channel
-	Account *model.ChannelAccount
-	Group   *model.ChannelGroup
+	Channel         *model.Channel
+	Account         *model.ChannelAccount
+	Group           *model.ChannelGroup
+	GroupAccountIDs []uint
 }
 
 // resolveGatewayRoute 解析网关路由。country 用于账号优先国家分流。
@@ -34,7 +35,7 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery, country string) (*gatewayRo
 			}
 			return nil, err
 		}
-		account, err := a.pickChannelAccount(channel.ID, nil, country)
+		account, err := a.pickChannelAccount(channel.ID, nil, country, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +52,7 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery, country string) (*gatewayRo
 	if err != nil {
 		return nil, err
 	}
-	account, err := a.pickChannelAccount(0, accountIDs, country)
+	account, err := a.pickChannelAccount(0, accountIDs, country, []string(group.PreferCountries))
 	if err != nil {
 		return nil, err
 	}
@@ -62,11 +63,11 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery, country string) (*gatewayRo
 		}
 		return nil, err
 	}
-	return &gatewayRoute{Channel: channel, Account: account, Group: group}, nil
+	return &gatewayRoute{Channel: channel, Account: account, Group: group, GroupAccountIDs: accountIDs}, nil
 }
 
-// pickChannelAccount 选择通道账号。有优先国家匹配时先在匹配账号里随机，否则在全部启用账号里随机。
-func (a *App) pickChannelAccount(channelID uint, accountIDs []uint, country string) (*model.ChannelAccount, error) {
+// pickChannelAccount 选择通道账号。优先国家：账号命中 > 分组命中（组内全员）> 全部启用，再按排序抽。
+func (a *App) pickChannelAccount(channelID uint, accountIDs []uint, country string, groupPrefer []string) (*model.ChannelAccount, error) {
 	var accounts []model.ChannelAccount
 	var err error
 	if channelID > 0 {
@@ -105,6 +106,9 @@ func (a *App) pickChannelAccount(channelID uint, accountIDs []uint, country stri
 	countryCode := a.normalizeCountryCode(country)
 	if countryCode != "" {
 		preferred := preferredAccountsByCountry(enabled, countryCode)
+		if len(preferred) == 0 && containsFold(groupPrefer, countryCode) {
+			preferred = enabled
+		}
 		if len(preferred) > 0 {
 			pool = preferred
 		}

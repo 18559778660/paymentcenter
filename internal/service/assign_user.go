@@ -11,11 +11,12 @@ import (
 )
 
 var (
-	ErrAssignUserNotFound              = errors.New("assign user not found")
-	ErrAssignUserUsernameExists        = errors.New("assign user username exists")
-	ErrAssignUserUsernameInvalid       = errors.New("assign user username invalid")
-	ErrAssignUserPasswordInvalid       = errors.New("assign user password invalid")
-	ErrChannelAccountAlreadyAssigned   = errors.New("channel account already assigned")
+	ErrAssignUserNotFound            = errors.New("assign user not found")
+	ErrAssignUserUsernameExists      = errors.New("assign user username exists")
+	ErrAssignUserUsernameInvalid     = errors.New("assign user username invalid")
+	ErrAssignUserPasswordInvalid     = errors.New("assign user password invalid")
+	ErrAssignUserResetForbidden      = errors.New("assign user reset forbidden")
+	ErrChannelAccountAlreadyAssigned = errors.New("channel account already assigned")
 )
 
 var assignUsernamePattern = regexp.MustCompile(`^[a-zA-Z0-9-]+$`)
@@ -141,6 +142,38 @@ func (a *App) CreateAssignUser(req CreateAssignUserRequest) (*AssignUserListItem
 	return &item, nil
 }
 
+// ResetAssignUserPasswordRequest 重置分配子账号密码。
+type ResetAssignUserPasswordRequest struct {
+	Password string `json:"password" binding:"required"`
+}
+
+// ResetAssignUserPassword 给分配子账号设新密码，仅 super/admin 可改，旧密码不可回看。
+func (a *App) ResetAssignUserPassword(userID uint, req ResetAssignUserPasswordRequest, operator AuthUser) error {
+	if !operatorHasAdminRole(operator) {
+		return ErrAssignUserResetForbidden
+	}
+	user, err := a.store.GetUserByID(userID)
+	if err != nil {
+		if isNotFound(err) {
+			return ErrAssignUserNotFound
+		}
+		return err
+	}
+	if user.Type != model.UserTypeDistribution {
+		return ErrAssignUserNotFound
+	}
+	password := req.Password
+	if utf8.RuneCountInString(password) < 6 || utf8.RuneCountInString(password) > 20 {
+		return ErrAssignUserPasswordInvalid
+	}
+	hash, err := a.hashPassword(password)
+	if err != nil {
+		return err
+	}
+	user.PasswordHash = hash
+	return a.store.SaveUser(user)
+}
+
 // ListAssignUserAccounts 列出全部通道账号，并标记是否分配给当前子账号。
 func (a *App) ListAssignUserAccounts(userID uint, q AssignUserAccountListQuery) ([]AssignUserAccountItem, error) {
 	user, err := a.store.GetUserByID(userID)
@@ -225,6 +258,15 @@ func (a *App) SetAssignUserAccountAssignment(userID, accountID uint, assigned bo
 // GetUserForScope 查询用户完整信息，供列表数据范围控制。
 func (a *App) GetUserForScope(userID uint) (*model.User, error) {
 	return a.store.GetUserByID(userID)
+}
+
+func operatorHasAdminRole(user AuthUser) bool {
+	for _, role := range user.Roles {
+		if role == "super" || role == "admin" {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) loadAssignedUserNameMap(userIDs []uint) (map[uint]string, error) {

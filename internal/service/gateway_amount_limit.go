@@ -74,8 +74,8 @@ func (r amountLimitRule) mode() string {
 }
 
 const (
-	enableGroupAmountLimit   = false // 后续打开：?group= 走分组限额
-	enableAccountAmountLimit = true  // 抽中账号后叠加账号金额限制
+	enableGroupAmountLimit   = true // ?group= 走分组金额限制，不套通道
+	enableAccountAmountLimit = true // 抽中账号后叠加账号金额限制
 )
 
 // collectAmountLimitRules 组装嵌套限额：分组 → 通道 → 账号，按顺序一道道砍金额。

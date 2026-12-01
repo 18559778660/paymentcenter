@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"paymentcenter/internal/middleware"
 	"paymentcenter/internal/service"
 	"paymentcenter/internal/util/response"
 )
@@ -46,6 +47,30 @@ func (m *AssignUserController) Create(c *gin.Context) {
 		return
 	}
 	response.SuccessMsg(c, item, "created")
+}
+
+// ResetPassword 重置分配子账号密码。
+func (m *AssignUserController) ResetPassword(c *gin.Context) {
+	id, err := parseAssignUserID(c)
+	if err != nil {
+		response.Fail(c, "无效的用户ID")
+		return
+	}
+	var req service.ResetAssignUserPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Fail(c, "参数错误")
+		return
+	}
+	operator, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c, "Unauthorized")
+		return
+	}
+	if err := m.app.ResetAssignUserPassword(id, req, operator); err != nil {
+		writeAssignUserError(c, err)
+		return
+	}
+	response.SuccessMsg(c, nil, "updated")
 }
 
 // ListAccounts 子账号下的通道账号列表（默认全部账号，标记分配状态）。
@@ -101,6 +126,10 @@ func parseAssignUserID(c *gin.Context) (uint, error) {
 
 func writeAssignUserError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, service.ErrAssignUserNotFound):
+		response.Fail(c, "分配账号不存在")
+	case errors.Is(err, service.ErrAssignUserResetForbidden):
+		response.Fail(c, "仅管理员可重置密码")
 	case errors.Is(err, service.ErrAssignUserUsernameExists):
 		response.Fail(c, "用户名已存在")
 	case errors.Is(err, service.ErrAssignUserUsernameInvalid):

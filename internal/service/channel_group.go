@@ -357,7 +357,11 @@ func (a *App) toChannelGroupListItem(item model.ChannelGroup) (ChannelGroupListI
 	if err != nil {
 		return ChannelGroupListItem{}, err
 	}
-	return ChannelGroupListItem{
+	accountIDs, err := a.store.ListChannelGroupMemberAccountIDs(item.ID)
+	if err != nil {
+		return ChannelGroupListItem{}, err
+	}
+	row := ChannelGroupListItem{
 		ID:                    item.ID,
 		Code:                  item.Code,
 		Name:                  item.Name,
@@ -365,8 +369,8 @@ func (a *App) toChannelGroupListItem(item model.ChannelGroup) (ChannelGroupListI
 		Balance:               item.Balance,
 		DailyOrderLimit:       item.DailyOrderLimit,
 		DailyAmountLimit:      item.DailyAmountLimit,
-		DailyRecvCount:        item.DailyRecvCount,
-		DailyRecvAmount:       item.DailyRecvAmount,
+		DailyRecvCount:        0,
+		DailyRecvAmount:       0,
 		PayFrequencyDays:      item.PayFrequency,
 		FailLimitCount:        item.FailCount,
 		SuccessLimitCount:     item.SuccessCount,
@@ -390,7 +394,9 @@ func (a *App) toChannelGroupListItem(item model.ChannelGroup) (ChannelGroupListI
 		CreatedAt:             item.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedBy:             item.UpdatedBy,
 		UpdatedAt:             item.UpdatedAt.Format("2006-01-02 15:04:05"),
-	}, nil
+	}
+	a.fillGroupDailyRecv(&row, accountIDs)
+	return row, nil
 }
 
 type channelGroupLimitsPayload struct {

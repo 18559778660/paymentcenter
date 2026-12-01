@@ -73,7 +73,7 @@ func (r accessLimitRule) enabled() bool {
 }
 
 const (
-	enableGroupAccessLimit   = false
+	enableGroupAccessLimit   = true // ?group= 走分组国家/卡类型限制，不套通道
 	enableAccountAccessLimit = true
 )
 
