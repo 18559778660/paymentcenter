@@ -22,8 +22,8 @@ type CreateOrderResponse struct {
 
 // OrderListItem 管理端订单列表项（兼容预留列 + 当前 payment_orders 字段）。
 type OrderListItem struct {
-	ID               string `json:"id"`            // 支付中心单号 pc_…，业务主键，列表不单独展示
-	SN               uint   `json:"sn"`            // 列表「ID」：数字自增序号
+	ID               string `json:"id"` // 支付中心单号 pc_…，业务主键，列表不单独展示
+	SN               uint   `json:"sn"` // 列表「ID」：数字自增序号
 	MerchantID       uint   `json:"merchantId"`
 	MerchantName     string `json:"merchantName"`
 	MerchantOrder    string `json:"merchantOrder"` // 列表「订单号」：商家/A站单号，不是 pc_
@@ -323,6 +323,7 @@ func (a *App) MarkFailed(id, message string) (*model.Order, error) {
 		remark = remark + ": " + strings.TrimSpace(message)
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeFailRecord, remark)
+	a.handleChannelFailAutoClose(order)
 	return order, nil
 }
 

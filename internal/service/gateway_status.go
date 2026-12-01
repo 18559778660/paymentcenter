@@ -79,6 +79,9 @@ func (a *App) SiteBOrderStatusUpdate(token, orderJSON string) (SiteBOrderStatusU
 		if err := a.store.SaveOrder(order); err != nil {
 			return SiteBOrderStatusUpdateResult{}, err
 		}
+		if order.Status == model.OrderStatusFailed {
+			a.handleChannelFailAutoClose(order)
+		}
 	}
 	if notifyA {
 		if err := a.notifyMerchantSite(order); err != nil {

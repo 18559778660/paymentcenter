@@ -25,6 +25,8 @@ var (
 	ErrGatewaySiteBFailed                 = errors.New("gateway site b failed")
 	ErrGatewayAmountIntercepted           = errors.New("gateway amount intercepted")
 	ErrGatewayDailyLimitReached           = errors.New("gateway daily limit reached")
+	ErrGatewaySuccessLimitReached         = errors.New("gateway success limit reached")
+	ErrGatewayAccessDenied                = errors.New("gateway access denied")
 )
 
 // GatewayPayRequest 网关支付内部订单字段（由 A 站入参映射而来）。
@@ -111,6 +113,16 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 	a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeRecord,
 		"通道账号 ["+strconv.FormatUint(uint64(account.ID), 10)+"] 验证通过")
 
+	if err := a.applyAccessLimits(
+		req.Currency,
+		firstNonEmpty(req.BillCountry, req.ShipCountry),
+		"",
+		collectAccessLimitRules(route),
+	); err != nil {
+		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
+		return CreateOrderResponse{}, err
+	}
+
 	limitedAmount, limitLog, err := a.applyAmountLimits(req.Amount, req.Currency, collectAmountLimitRules(route))
 	if err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
@@ -122,6 +134,10 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 	req.Amount = limitedAmount
 
 	if err := a.applyDailyLimits(req.Amount, req.Currency, collectDailyLimitRules(route)); err != nil {
+		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
+		return CreateOrderResponse{}, err
+	}
+	if err := a.applySuccessLimits(collectSuccessLimitRules(route)); err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
 		return CreateOrderResponse{}, err
 	}

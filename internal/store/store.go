@@ -229,8 +229,10 @@ type DailyOrderWindowFilter struct {
 // ListOrdersInDailyWindow 窗口内指定状态的订单，只取日限统计需要的字段。
 func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]model.Order, error) {
 	q := s.db.Model(&model.Order{}).
-		Select("id, channel, channel_account_id, amount, currency, status, updated_at").
-		Where("updated_at >= ?", filter.Since)
+		Select("id, channel, channel_account_id, amount, currency, status, updated_at, customer_email, customer_ip").
+		Where("updated_at >= ?", filter.Since).
+		Order("updated_at DESC").
+		Limit(500)
 	if filter.Channel != "" {
 		q = q.Where("channel = ?", filter.Channel)
 	}

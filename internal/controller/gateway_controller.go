@@ -128,6 +128,10 @@ func writeShopyyPayError(c *gin.Context, err error) {
 		response.ShopyyPayFail(c, "金额超过限制，已拦截")
 	case errors.Is(err, service.ErrGatewayDailyLimitReached):
 		response.ShopyyPayFail(c, "已达到当日通道限额")
+	case errors.Is(err, service.ErrGatewaySuccessLimitReached):
+		response.ShopyyPayFail(c, "已达到通道成功设置限制")
+	case errors.Is(err, service.ErrGatewayAccessDenied):
+		response.ShopyyPayFail(c, "当前货币或国家不被该通道支持")
 	default:
 		response.ShopyyPayFail(c, err.Error())
 	}

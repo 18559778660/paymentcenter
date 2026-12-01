@@ -15,10 +15,11 @@ import (
 )
 
 var (
-	ErrCurrencyNotFound    = errors.New("currency not found")
-	ErrCurrencyCodeExists  = errors.New("currency code exists")
-	ErrCurrencyCodeInvalid = errors.New("currency code invalid")
-	ErrCurrencyRateInvalid = errors.New("currency rate invalid")
+	ErrCurrencyNotFound      = errors.New("currency not found")
+	ErrCurrencyCodeExists    = errors.New("currency code exists")
+	ErrCurrencyCodeInvalid   = errors.New("currency code invalid")
+	ErrCurrencyRateInvalid   = errors.New("currency rate invalid")
+	ErrCurrencyRateFetchFail = errors.New("currency rate fetch failed")
 )
 
 //go:embed data/currencies.json
@@ -249,7 +250,11 @@ func normalizeCurrency(req CurrencySaveRequest) (string, string, float64, error)
 	if !isValidRate(req.Rate) {
 		return "", "", 0, ErrCurrencyRateInvalid
 	}
-	return code, name, req.Rate, nil
+	rate := roundCurrencyRate(req.Rate)
+	if code == "USD" {
+		rate = 1
+	}
+	return code, name, rate, nil
 }
 
 func toCurrencyListItem(item model.Currency) CurrencyListItem {

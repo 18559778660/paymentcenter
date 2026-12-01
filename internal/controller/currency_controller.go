@@ -43,6 +43,16 @@ func (m *CurrencyController) Options(c *gin.Context) {
 	response.Success(c, list)
 }
 
+// RefreshRates 按美元中间价拉取最新汇率并覆盖库里已有货币。
+func (m *CurrencyController) RefreshRates(c *gin.Context) {
+	result, err := m.app.RefreshCurrencyRates(operatorName(c))
+	if err != nil {
+		writeCurrencyError(c, err)
+		return
+	}
+	response.SuccessMsg(c, result, "updated")
+}
+
 // Create 新建货币。
 func (m *CurrencyController) Create(c *gin.Context) {
 	var req service.CurrencySaveRequest
@@ -110,6 +120,8 @@ func writeCurrencyError(c *gin.Context, err error) {
 		response.Fail(c, "请选择标准货币")
 	case errors.Is(err, service.ErrCurrencyRateInvalid):
 		response.Fail(c, "请输入有效汇率")
+	case errors.Is(err, service.ErrCurrencyRateFetchFail):
+		response.Fail(c, "拉取最新汇率失败，请稍后重试")
 	default:
 		response.Fail(c, err.Error())
 	}

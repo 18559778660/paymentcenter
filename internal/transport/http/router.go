@@ -97,6 +97,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			// 货币列表
 			authed.GET("/currencies", currencyController.List)
 			authed.GET("/currencies/options", currencyController.Options)
+			authed.POST("/currencies/refresh-rates", currencyController.RefreshRates)
 			authed.POST("/currencies", currencyController.Create)
 			authed.PUT("/currencies/:id", currencyController.Update)
 			authed.DELETE("/currencies/:id", currencyController.Delete)
