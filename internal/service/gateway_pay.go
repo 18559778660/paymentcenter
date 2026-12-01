@@ -171,6 +171,7 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		MerchantID:       merchant.ID,
 		Channel:          channel.Name,
 		ChannelAccountID: account.ID,
+		ChannelGroupID:   0,
 		SiteBID:          siteBID,
 		SiteB:            siteBDomain,
 		Provider:         platform.Code,
@@ -202,6 +203,9 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		OrderGoods:       strings.TrimSpace(req.OrderGoods),
 		CreatedAt:        now,
 		UpdatedAt:        now,
+	}
+	if route.Group != nil {
+		order.ChannelGroupID = route.Group.ID
 	}
 	if err := a.store.SaveOrder(order); err != nil {
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, "订单落库失败: "+err.Error())

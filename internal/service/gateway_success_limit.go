@@ -22,6 +22,8 @@ type successLimitRule struct {
 	ScopeChannel    string
 	ScopeAccountID  uint
 	ScopeAccountIDs []uint
+	ScopeGroupID    uint
+	UngroupedOnly   bool
 	ChannelID       uint
 }
 
@@ -37,6 +39,7 @@ func successLimitRuleFromChannel(ch *model.Channel) successLimitRule {
 		FailAutoClose: ch.FailAutoClose,
 		ScopeChannel:  ch.Name,
 		ChannelID:     ch.ID,
+		UngroupedOnly: true,
 	}
 }
 
@@ -53,16 +56,16 @@ func successLimitRuleFromAccount(account *model.ChannelAccount) successLimitRule
 	}
 }
 
-func successLimitRuleFromGroup(group *model.ChannelGroup, accountIDs []uint) successLimitRule {
+func successLimitRuleFromGroup(group *model.ChannelGroup) successLimitRule {
 	if group == nil {
 		return successLimitRule{}
 	}
 	return successLimitRule{
-		Source:          "通道分组",
-		PayFrequency:    group.PayFrequency,
-		SuccessCount:    group.SuccessCount,
-		FailCount:       group.FailCount,
-		ScopeAccountIDs: append([]uint(nil), accountIDs...),
+		Source:       "通道分组",
+		PayFrequency: group.PayFrequency,
+		SuccessCount: group.SuccessCount,
+		FailCount:    group.FailCount,
+		ScopeGroupID: group.ID,
 	}
 }
 
@@ -91,7 +94,7 @@ func collectSuccessLimitRules(route *gatewayRoute) []successLimitRule {
 	}
 	rules := make([]successLimitRule, 0, 3)
 	if enableGroupSuccessLimit && route.Group != nil {
-		rules = append(rules, successLimitRuleFromGroup(route.Group, route.GroupAccountIDs))
+		rules = append(rules, successLimitRuleFromGroup(route.Group))
 	}
 	if route.Group == nil && route.Channel != nil {
 		rules = append(rules, successLimitRuleFromChannel(route.Channel))
@@ -117,10 +120,12 @@ func (a *App) applySuccessLimits(rules []successLimitRule) error {
 func (a *App) applySuccessLimitRule(rule successLimitRule) error {
 	if rule.MaxSuccessCount > 0 {
 		paid, err := a.store.CountOrdersInDailyWindow(store.DailyOrderWindowFilter{
-			Channel:    rule.ScopeChannel,
-			AccountID:  rule.ScopeAccountID,
-			AccountIDs: rule.ScopeAccountIDs,
-			Statuses:   []model.OrderStatus{model.OrderStatusPaid},
+			Channel:       rule.ScopeChannel,
+			AccountID:     rule.ScopeAccountID,
+			AccountIDs:    rule.ScopeAccountIDs,
+			GroupID:       rule.ScopeGroupID,
+			UngroupedOnly: rule.UngroupedOnly,
+			Statuses:      []model.OrderStatus{model.OrderStatusPaid},
 		})
 		if err != nil {
 			return err
@@ -192,14 +197,16 @@ func (a *App) listSuccessLimitOrders(rule successLimitRule) ([]model.Order, erro
 		days = failAutoCloseLookbackDays
 	}
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
-	if rule.ScopeChannel == "" && rule.ScopeAccountID == 0 && len(rule.ScopeAccountIDs) == 0 {
+	if rule.ScopeChannel == "" && rule.ScopeAccountID == 0 && len(rule.ScopeAccountIDs) == 0 && rule.ScopeGroupID == 0 {
 		return nil, nil
 	}
 	return a.store.ListOrdersInDailyWindow(store.DailyOrderWindowFilter{
-		Since:      since,
-		Channel:    rule.ScopeChannel,
-		AccountID:  rule.ScopeAccountID,
-		AccountIDs: rule.ScopeAccountIDs,
+		Since:         since,
+		Channel:       rule.ScopeChannel,
+		AccountID:     rule.ScopeAccountID,
+		AccountIDs:    rule.ScopeAccountIDs,
+		GroupID:       rule.ScopeGroupID,
+		UngroupedOnly: rule.UngroupedOnly,
 		Statuses: []model.OrderStatus{
 			model.OrderStatusPaid,
 			model.OrderStatusFailed,

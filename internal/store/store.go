@@ -25,6 +25,9 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 	if err := ensurePaymentOrderSNColumn(db); err != nil {
 		return nil, err
 	}
+	if err := ensurePaymentOrderChannelGroupIDColumn(db); err != nil {
+		return nil, err
+	}
 	if err := db.AutoMigrate(
 		&model.Order{},
 		&model.OrderLog{},
@@ -67,6 +70,24 @@ func ensurePaymentOrderSNColumn(db *gorm.DB) error {
 	return db.Exec(`
 		ALTER TABLE payment_orders
 		ADD COLUMN sn BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE COMMENT '内部自增序号' AFTER id
+	`).Error
+}
+
+func ensurePaymentOrderChannelGroupIDColumn(db *gorm.DB) error {
+	var n int64
+	if err := db.Raw(`
+		SELECT COUNT(*) FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payment_orders' AND COLUMN_NAME = 'channel_group_id'
+	`).Scan(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return db.Exec(`
+		ALTER TABLE payment_orders
+		ADD COLUMN channel_group_id BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '通道分组ID，走分组网关时快照' AFTER channel_account_id,
+		ADD KEY idx_channel_group_id (channel_group_id)
 	`).Error
 }
 
@@ -220,11 +241,13 @@ func (s *MySQLStore) SumPaidOrderAmountsByCurrency() ([]OrderPaidAmountByCurrenc
 
 // DailyOrderWindowFilter 日限/日收统计窗口。
 type DailyOrderWindowFilter struct {
-	Since      time.Time
-	Channel    string
-	AccountID  uint
-	AccountIDs []uint
-	Statuses   []model.OrderStatus
+	Since         time.Time
+	Channel       string
+	AccountID     uint
+	AccountIDs    []uint
+	GroupID       uint
+	UngroupedOnly bool
+	Statuses      []model.OrderStatus
 }
 
 // ListOrdersInDailyWindow 窗口内指定状态的订单，只取日限统计需要的字段。
@@ -243,6 +266,11 @@ func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]m
 		q = q.Where("channel_account_id = ?", filter.AccountID)
 	} else if len(filter.AccountIDs) > 0 {
 		q = q.Where("channel_account_id IN ?", filter.AccountIDs)
+	}
+	if filter.GroupID > 0 {
+		q = q.Where("channel_group_id = ?", filter.GroupID)
+	} else if filter.UngroupedOnly {
+		q = q.Where("channel_group_id = 0")
 	}
 	if len(filter.Statuses) > 0 {
 		q = q.Where("status IN ?", filter.Statuses)
@@ -265,6 +293,11 @@ func (s *MySQLStore) CountOrdersInDailyWindow(filter DailyOrderWindowFilter) (in
 		q = q.Where("channel_account_id = ?", filter.AccountID)
 	} else if len(filter.AccountIDs) > 0 {
 		q = q.Where("channel_account_id IN ?", filter.AccountIDs)
+	}
+	if filter.GroupID > 0 {
+		q = q.Where("channel_group_id = ?", filter.GroupID)
+	} else if filter.UngroupedOnly {
+		q = q.Where("channel_group_id = 0")
 	}
 	if len(filter.Statuses) > 0 {
 		q = q.Where("status IN ?", filter.Statuses)

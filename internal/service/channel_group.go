@@ -357,10 +357,6 @@ func (a *App) toChannelGroupListItem(item model.ChannelGroup) (ChannelGroupListI
 	if err != nil {
 		return ChannelGroupListItem{}, err
 	}
-	accountIDs, err := a.store.ListChannelGroupMemberAccountIDs(item.ID)
-	if err != nil {
-		return ChannelGroupListItem{}, err
-	}
 	row := ChannelGroupListItem{
 		ID:                    item.ID,
 		Code:                  item.Code,
@@ -395,7 +391,7 @@ func (a *App) toChannelGroupListItem(item model.ChannelGroup) (ChannelGroupListI
 		UpdatedBy:             item.UpdatedBy,
 		UpdatedAt:             item.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}
-	a.fillGroupDailyRecv(&row, accountIDs)
+	a.fillGroupDailyRecv(&row)
 	return row, nil
 }
 
