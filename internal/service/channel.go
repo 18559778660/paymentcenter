@@ -199,7 +199,7 @@ func (a *App) CreateChannel(req CreateChannelRequest, operator string) (*Channel
 		Status:            model.ChannelStatusEnabled,
 		PaymentMode:       defaultString(req.PaymentMode, "local"),
 		Remark:            "",
-		SettleRate:        req.SettleRate,
+		SettleRate:        normalizeChannelSettleRate(req.SettleRate),
 		SiteBGroup:        strings.TrimSpace(req.SiteBGroup),
 		ChannelCode:       strings.TrimSpace(req.ChannelCode),
 		PayCode:           strings.TrimSpace(req.PayCode),
@@ -264,7 +264,7 @@ func (a *App) UpdateChannel(id uint, req UpdateChannelRequest, operator string) 
 	item.PayCode = strings.TrimSpace(req.PayCode)
 	item.PaymentMode = defaultString(req.PaymentMode, item.PaymentMode)
 	item.Mixers = model.StringList(req.Mixers)
-	item.SettleRate = req.SettleRate
+	item.SettleRate = normalizeChannelSettleRate(req.SettleRate)
 	item.Remark = strings.TrimSpace(req.Remark)
 	item.ReturnIPWhitelist = req.ReturnIPWhitelist
 	item.DisableBrandWords = req.DisableBrandWords

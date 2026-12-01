@@ -42,6 +42,8 @@ type OrderListItem struct {
 	Fee              string `json:"fee"`
 	FeeAmount        int64  `json:"feeAmount"`
 	UsdDiff          string `json:"usdDiff"`
+	SettleRate       int    `json:"settleRate"`
+	SettleAmount     string `json:"settleAmount"`
 	Status           string `json:"status"`
 	ErrorMessage     string `json:"errorMessage,omitempty"`
 	CustomerName     string `json:"customerName"`
@@ -423,6 +425,8 @@ func toOrderListItem(
 		Fee:              formatOrderFee(order.Fee, order.Currency),
 		FeeAmount:        order.Fee,
 		UsdDiff:          formatOrderUsdDiff(order.UsdDiff),
+		SettleRate:       order.SettleRate,
+		SettleAmount:     formatOrderSettleAmount(order),
 		Status:           string(order.Status),
 		ErrorMessage:     order.ErrorMessage,
 		CustomerName:     order.CustomerName,
@@ -461,6 +465,18 @@ func formatOrderFee(fee int64, currency string) string {
 		return "-"
 	}
 	return formatOrderAmount(fee, currency)
+}
+
+// formatOrderSettleAmount 格式化通道结算金额。旧单未快照时按交易金额（100%）展示。
+func formatOrderSettleAmount(order *model.Order) string {
+	if order == nil {
+		return "-"
+	}
+	amount := order.SettleAmount
+	if order.SettleRate <= 0 && amount <= 0 {
+		amount = order.Amount
+	}
+	return formatOrderAmount(amount, order.Currency)
 }
 
 // formatOrderUsdDiff 格式化按商户汇率偏差折算后的美元金额。

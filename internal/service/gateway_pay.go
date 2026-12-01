@@ -162,6 +162,8 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		}
 	}
 	usdDiff := a.calcMerchantUsdDiff(req.Amount, req.Currency, merchant.RateDiff)
+	settleRate := normalizeChannelSettleRate(channel.SettleRate)
+	settleAmount := calcSettleAmount(req.Amount, settleRate)
 	order := &model.Order{
 		ID:               orderID,
 		MerchantOrder:    merchantOrder,
@@ -180,6 +182,8 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		NotifyURL:        strings.TrimSpace(req.NotifyURL),
 		NotifyVerify:     string(verifyJSON),
 		UsdDiff:          &usdDiff,
+		SettleRate:       settleRate,
+		SettleAmount:     settleAmount,
 		Status:           model.OrderStatusCreated,
 		CustomerName:     strings.TrimSpace(req.CustomerName),
 		CustomerEmail:    strings.TrimSpace(req.CustomerEmail),

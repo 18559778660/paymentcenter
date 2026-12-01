@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS payment_orders (
   provider_ref VARCHAR(128) NOT NULL DEFAULT '' COMMENT '支付平台交易号',
   fee BIGINT NOT NULL DEFAULT 0 COMMENT 'Stripe手续费，最小货币单位',
   usd_diff DECIMAL(18,4) NULL COMMENT '按商户汇率偏差折算后的美元金额',
+  settle_rate INT NOT NULL DEFAULT 0 COMMENT '下单时通道结算比例快照，百分制，0表示100%',
+  settle_amount BIGINT NOT NULL DEFAULT 0 COMMENT '结算金额，最小货币单位；比例0时等于amount',
   status VARCHAR(32) NOT NULL COMMENT 'created/pending/paid/failed/cancelled',
   error_message TEXT NULL COMMENT '失败原因',
   customer_name VARCHAR(128) NOT NULL DEFAULT '' COMMENT '客户姓名快照',
