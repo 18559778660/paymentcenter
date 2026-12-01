@@ -230,9 +230,11 @@ type DailyOrderWindowFilter struct {
 func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]model.Order, error) {
 	q := s.db.Model(&model.Order{}).
 		Select("id, channel, channel_account_id, amount, currency, status, updated_at, customer_email, customer_ip").
-		Where("updated_at >= ?", filter.Since).
 		Order("updated_at DESC").
 		Limit(500)
+	if !filter.Since.IsZero() {
+		q = q.Where("updated_at >= ?", filter.Since)
+	}
 	if filter.Channel != "" {
 		q = q.Where("channel = ?", filter.Channel)
 	}
@@ -245,6 +247,26 @@ func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]m
 	var list []model.Order
 	err := q.Find(&list).Error
 	return list, err
+}
+
+// CountOrdersInDailyWindow 窗口内指定状态订单数，不截断。Since 为零则不限时间。
+func (s *MySQLStore) CountOrdersInDailyWindow(filter DailyOrderWindowFilter) (int64, error) {
+	q := s.db.Model(&model.Order{})
+	if !filter.Since.IsZero() {
+		q = q.Where("updated_at >= ?", filter.Since)
+	}
+	if filter.Channel != "" {
+		q = q.Where("channel = ?", filter.Channel)
+	}
+	if filter.AccountID > 0 {
+		q = q.Where("channel_account_id = ?", filter.AccountID)
+	}
+	if len(filter.Statuses) > 0 {
+		q = q.Where("status IN ?", filter.Statuses)
+	}
+	var n int64
+	err := q.Count(&n).Error
+	return n, err
 }
 
 // OrderLogListFilter 订单日志列表筛选。
@@ -1358,7 +1380,7 @@ func (s *MySQLStore) ListChannelAccounts(filter ChannelAccountListFilter) ([]mod
 			Where("channels.name LIKE ?", "%"+filter.ChannelName+"%")
 	}
 	var list []model.ChannelAccount
-	err := q.Order("channel_accounts.id DESC").Find(&list).Error
+	err := q.Order("channel_accounts.sort ASC, channel_accounts.id DESC").Find(&list).Error
 	return list, err
 }
 

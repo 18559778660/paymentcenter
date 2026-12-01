@@ -86,7 +86,7 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 	}
 
 	a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeRecord, "开始解析网关路由")
-	route, err := a.resolveGatewayRoute(q)
+	route, err := a.resolveGatewayRoute(q, firstNonEmpty(req.BillCountry, req.ShipCountry))
 	if err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, "网关路由无效，请检查 channel 或 group 参数")
 		return CreateOrderResponse{}, err

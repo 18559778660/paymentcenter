@@ -79,10 +79,10 @@ func (r successLimitRule) enabled() bool {
 
 const (
 	enableGroupSuccessLimit   = false
-	enableAccountSuccessLimit = false
+	enableAccountSuccessLimit = true
 )
 
-// collectSuccessLimitRules 与日限同一套进线：通道+账号 或 分组+账号。目前只启用通道。
+// collectSuccessLimitRules 与日限同一套进线：通道+账号 或 分组+账号。已启用通道和账号。
 func collectSuccessLimitRules(route *gatewayRoute) []successLimitRule {
 	if route == nil {
 		return nil
@@ -113,15 +113,25 @@ func (a *App) applySuccessLimits(rules []successLimitRule) error {
 }
 
 func (a *App) applySuccessLimitRule(rule successLimitRule) error {
+	if rule.MaxSuccessCount > 0 {
+		paid, err := a.store.CountOrdersInDailyWindow(store.DailyOrderWindowFilter{
+			Channel:   rule.ScopeChannel,
+			AccountID: rule.ScopeAccountID,
+			Statuses:  []model.OrderStatus{model.OrderStatusPaid},
+		})
+		if err != nil {
+			return err
+		}
+		if int(paid) >= rule.MaxSuccessCount {
+			return fmt.Errorf("%w: %s最多收款笔数 %d", ErrGatewaySuccessLimitReached, rule.Source, rule.MaxSuccessCount)
+		}
+	}
+	if rule.PayFrequency <= 0 && rule.FailCount <= 0 && rule.FailAutoClose <= 0 && rule.SuccessCount <= 0 {
+		return nil
+	}
 	orders, err := a.listSuccessLimitOrders(rule)
 	if err != nil {
 		return err
-	}
-	if rule.MaxSuccessCount > 0 {
-		paid := countOrdersByStatus(orders, model.OrderStatusPaid)
-		if paid >= rule.MaxSuccessCount {
-			return fmt.Errorf("%w: %s最多收款笔数 %d", ErrGatewaySuccessLimitReached, rule.Source, rule.MaxSuccessCount)
-		}
 	}
 	if rule.PayFrequency > 0 && rule.SuccessCount > 0 {
 		paid := countOrdersByStatus(orders, model.OrderStatusPaid)

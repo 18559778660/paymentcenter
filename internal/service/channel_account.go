@@ -205,7 +205,9 @@ func (a *App) ListChannelAccounts(q ChannelAccountListQuery) ([]ChannelAccountLi
 		if groupNames == nil {
 			groupNames = []string{}
 		}
-		out = append(out, toChannelAccountListItem(item, channelMap, siteBMap, groupNames, assignedUserMap))
+		row := toChannelAccountListItem(item, channelMap, siteBMap, groupNames, assignedUserMap)
+		a.fillAccountDailyRecv(&row)
+		out = append(out, row)
 	}
 	return out, nil
 }
@@ -451,6 +453,7 @@ func (a *App) getChannelAccountItem(id uint) (*ChannelAccountListItem, error) {
 		return nil, err
 	}
 	out := toChannelAccountListItem(*item, channelMap, siteBMap, groupNames, assignedUserMap)
+	a.fillAccountDailyRecv(&out)
 	return &out, nil
 }
 

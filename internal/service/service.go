@@ -16,6 +16,7 @@ type Store interface {
 	CountOrdersByStatus() ([]store.OrderStatusCount, error)
 	SumPaidOrderAmountsByCurrency() ([]store.OrderPaidAmountByCurrency, error)
 	ListOrdersInDailyWindow(filter store.DailyOrderWindowFilter) ([]model.Order, error)
+	CountOrdersInDailyWindow(filter store.DailyOrderWindowFilter) (int64, error)
 	CreateOrderLog(item *model.OrderLog) error
 	ListOrderLogs(filter store.OrderLogListFilter) ([]model.OrderLog, error)
 	CreateUser(user *model.User) error

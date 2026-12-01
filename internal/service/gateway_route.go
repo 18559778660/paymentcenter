@@ -16,8 +16,8 @@ type gatewayRoute struct {
 	Group   *model.ChannelGroup
 }
 
-// resolveGatewayRoute 解析网关路由。
-func (a *App) resolveGatewayRoute(q GatewayPayQuery) (*gatewayRoute, error) {
+// resolveGatewayRoute 解析网关路由。country 用于账号优先国家分流。
+func (a *App) resolveGatewayRoute(q GatewayPayQuery, country string) (*gatewayRoute, error) {
 	channelName := strings.TrimSpace(q.Channel)
 	groupCode := strings.TrimSpace(q.Group)
 	if channelName == "" && groupCode == "" {
@@ -34,7 +34,7 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery) (*gatewayRoute, error) {
 			}
 			return nil, err
 		}
-		account, err := a.pickChannelAccount(channel.ID, nil)
+		account, err := a.pickChannelAccount(channel.ID, nil, country)
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +51,7 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery) (*gatewayRoute, error) {
 	if err != nil {
 		return nil, err
 	}
-	account, err := a.pickChannelAccount(0, accountIDs)
+	account, err := a.pickChannelAccount(0, accountIDs, country)
 	if err != nil {
 		return nil, err
 	}
@@ -65,8 +65,8 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery) (*gatewayRoute, error) {
 	return &gatewayRoute{Channel: channel, Account: account, Group: group}, nil
 }
 
-// pickChannelAccount 选择通道账号。
-func (a *App) pickChannelAccount(channelID uint, accountIDs []uint) (*model.ChannelAccount, error) {
+// pickChannelAccount 选择通道账号。有优先国家匹配时先在匹配账号里随机，否则在全部启用账号里随机。
+func (a *App) pickChannelAccount(channelID uint, accountIDs []uint, country string) (*model.ChannelAccount, error) {
 	var accounts []model.ChannelAccount
 	var err error
 	if channelID > 0 {
@@ -101,5 +101,39 @@ func (a *App) pickChannelAccount(channelID uint, accountIDs []uint) (*model.Chan
 	if len(enabled) == 0 {
 		return nil, ErrGatewayAccountUnavailable
 	}
-	return &enabled[rand.Intn(len(enabled))], nil
+	pool := enabled
+	countryCode := a.normalizeCountryCode(country)
+	if countryCode != "" {
+		preferred := preferredAccountsByCountry(enabled, countryCode)
+		if len(preferred) > 0 {
+			pool = preferred
+		}
+	}
+	return pickAccountBySort(pool), nil
+}
+
+func pickAccountBySort(pool []model.ChannelAccount) *model.ChannelAccount {
+	best := pool[0].Sort
+	for i := 1; i < len(pool); i++ {
+		if pool[i].Sort < best {
+			best = pool[i].Sort
+		}
+	}
+	tied := make([]model.ChannelAccount, 0, len(pool))
+	for _, item := range pool {
+		if item.Sort == best {
+			tied = append(tied, item)
+		}
+	}
+	return &tied[rand.Intn(len(tied))]
+}
+
+func preferredAccountsByCountry(accounts []model.ChannelAccount, country string) []model.ChannelAccount {
+	out := make([]model.ChannelAccount, 0)
+	for _, item := range accounts {
+		if containsFold([]string(item.PreferCountries), country) {
+			out = append(out, item)
+		}
+	}
+	return out
 }

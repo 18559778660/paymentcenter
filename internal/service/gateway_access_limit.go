@@ -74,7 +74,7 @@ func (r accessLimitRule) enabled() bool {
 
 const (
 	enableGroupAccessLimit   = false
-	enableAccountAccessLimit = false
+	enableAccountAccessLimit = true
 )
 
 func collectAccessLimitRules(route *gatewayRoute) []accessLimitRule {

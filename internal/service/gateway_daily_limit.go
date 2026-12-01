@@ -71,11 +71,11 @@ func (r dailyLimitRule) enabled() bool {
 
 const (
 	enableGroupDailyLimit   = false // 后续打开：?group= 走分组日限
-	enableAccountDailyLimit = false // 后续打开：叠加上抽中账号的日限
+	enableAccountDailyLimit = true  // 抽中账号后叠加账号日限，按账号重置时间切天
 )
 
 // collectDailyLimitRules 与金额限制同一套进线：通道+账号 或 分组+账号。
-// 目前只启用通道；?group= 先不套通道日限。
+// 已启用通道和账号；?group= 先不套通道日限。
 func collectDailyLimitRules(route *gatewayRoute) []dailyLimitRule {
 	if route == nil {
 		return nil
@@ -161,6 +161,22 @@ func (a *App) fillChannelDailyRecv(row *ChannelListItem) {
 		Source:       "通道",
 		ScopeChannel: row.Name,
 		ResetHour:    0,
+	}, []model.OrderStatus{model.OrderStatusPaid})
+	if err != nil {
+		return
+	}
+	row.DailyRecvCount = stat.Count
+	row.DailyRecvAmount = stat.AmountUSD
+}
+
+func (a *App) fillAccountDailyRecv(row *ChannelAccountListItem) {
+	if row == nil || row.ID == 0 {
+		return
+	}
+	stat, err := a.dailyWindowUsage(dailyLimitRule{
+		Source:         "通道账号",
+		ScopeAccountID: row.ID,
+		ResetHour:      row.ResetHour,
 	}, []model.OrderStatus{model.OrderStatusPaid})
 	if err != nil {
 		return

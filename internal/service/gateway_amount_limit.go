@@ -75,11 +75,11 @@ func (r amountLimitRule) mode() string {
 
 const (
 	enableGroupAmountLimit   = false // 后续打开：?group= 走分组限额
-	enableAccountAmountLimit = false // 后续打开：叠加上抽中账号的限额
+	enableAccountAmountLimit = true  // 抽中账号后叠加账号金额限制
 )
 
 // collectAmountLimitRules 组装嵌套限额：分组 → 通道 → 账号，按顺序一道道砍金额。
-// 目前只启用通道；?group= 进线先不套通道，避免和后续分组规则混在一起。
+// 已启用通道和账号；?group= 进线不套通道，避免和后续分组规则混在一起。
 func collectAmountLimitRules(route *gatewayRoute) []amountLimitRule {
 	if route == nil {
 		return nil

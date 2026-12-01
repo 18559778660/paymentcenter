@@ -127,14 +127,53 @@ func writeShopyyPayError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrGatewayAmountIntercepted):
 		response.ShopyyPayFail(c, "金额超过限制，已拦截")
 	case errors.Is(err, service.ErrGatewayDailyLimitReached):
-		response.ShopyyPayFail(c, "已达到当日通道限额")
+		response.ShopyyPayFail(c, dailyLimitFailMessage(err))
 	case errors.Is(err, service.ErrGatewaySuccessLimitReached):
-		response.ShopyyPayFail(c, "已达到通道成功设置限制")
+		response.ShopyyPayFail(c, successLimitFailMessage(err))
 	case errors.Is(err, service.ErrGatewayAccessDenied):
-		response.ShopyyPayFail(c, "当前货币或国家不被该通道支持")
+		response.ShopyyPayFail(c, accessDeniedFailMessage(err))
 	default:
 		response.ShopyyPayFail(c, err.Error())
 	}
+}
+
+func dailyLimitFailMessage(err error) string {
+	msg := err.Error()
+	_, after, ok := strings.Cut(msg, ": ")
+	after = strings.TrimSpace(after)
+	if strings.Contains(msg, "日限单数") {
+		if ok && after != "" {
+			return "已达到当日" + after
+		}
+		return "已达到当日通道日限单数"
+	}
+	if strings.Contains(msg, "日限金额") {
+		if ok && after != "" {
+			return "已达到当日" + after
+		}
+		return "已达到当日通道日限金额"
+	}
+	return "已达到当日通道限额"
+}
+
+func accessDeniedFailMessage(err error) string {
+	msg := err.Error()
+	_, after, ok := strings.Cut(msg, ": ")
+	after = strings.TrimSpace(after)
+	if ok && after != "" {
+		return after
+	}
+	return "当前货币或国家不被支持"
+}
+
+func successLimitFailMessage(err error) string {
+	msg := err.Error()
+	_, after, ok := strings.Cut(msg, ": ")
+	after = strings.TrimSpace(after)
+	if ok && after != "" {
+		return "已达到" + after
+	}
+	return "已达到通道成功设置限制"
 }
 
 // firstNonEmptyHeader 获取第一个非空头信息。
