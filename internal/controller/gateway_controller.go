@@ -168,6 +168,16 @@ func accessDeniedFailMessage(err error) string {
 	return "当前货币或国家不被支持"
 }
 
+func brandWordFailMessage(err error) string {
+	msg := err.Error()
+	_, after, ok := strings.Cut(msg, ": ")
+	after = strings.TrimSpace(after)
+	if ok && after != "" {
+		return after
+	}
+	return "商品含禁用品牌词，已拦截"
+}
+
 func successLimitFailMessage(err error) string {
 	msg := err.Error()
 	_, after, ok := strings.Cut(msg, ": ")

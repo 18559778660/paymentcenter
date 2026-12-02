@@ -23,7 +23,7 @@ import (
 // 由 createGatewayCheckout 调用，不是独立对外接口。
 
 // hopStripePayToSiteB 向 B 站壳包 POST check.php，用返回的 pay_skip_url 作为 A 站跳转地址。
-func (a *App) hopStripePayToSiteB(platform *model.Platform, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
+func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Channel, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
 	if siteB == nil || strings.TrimSpace(siteB.Domain) == "" {
 		return nil, fmt.Errorf("通道账号未绑定可用 B 站")
 	}
@@ -64,10 +64,10 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, account *model.Chann
 
 	accountInfo, err := json.Marshal(map[string]interface{}{
 		"frame_id":        0,
-		"is_return_check": 0,
+		"is_return_check": siteBIsReturnCheck(channel),
 		"goods_type":      0,
 		"order_no_type":   0,
-		"ip_whitelist":    "",
+		"ip_whitelist":    siteBIPWhitelist(channel),
 		"payment_type_info": map[string]string{
 			"payment_code": paymentCode,
 		},
@@ -131,6 +131,40 @@ func channelPaymentCode(platform *model.Platform) (string, error) {
 		return "", fmt.Errorf("通道平台编码为空")
 	}
 	return code, nil
+}
+
+// siteBIsReturnCheck 把通道「返回页验证」转成壳包 is_return_check。
+// verify（默认）= 1，skip = 0。壳包 pageVerification 只认 == 1。
+func siteBIsReturnCheck(channel *model.Channel) int {
+	if channel == nil {
+		return 0
+	}
+	if strings.EqualFold(strings.TrimSpace(channel.ReturnVerify), "skip") {
+		return 0
+	}
+	return 1
+}
+
+// siteBIPWhitelist 把通道白名单收成壳包 ip_whitelist：逗号分隔、去掉空白。
+func siteBIPWhitelist(channel *model.Channel) string {
+	if channel == nil {
+		return ""
+	}
+	raw := strings.TrimSpace(channel.ReturnIPWhitelist)
+	if raw == "" {
+		return ""
+	}
+	replacer := strings.NewReplacer("，", ",", ";", ",", "\r\n", ",", "\n", ",", "\r", ",", "\t", ",")
+	parts := strings.Split(replacer.Replace(raw), ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		out = append(out, part)
+	}
+	return strings.Join(out, ",")
 }
 
 // issueSiteBAccessToken 签发 B 回调支付中心时用的 access_token。

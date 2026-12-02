@@ -218,7 +218,7 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "订单已创建，开始请求 B 站创建支付跳转")
 
-	checkout, err := a.createGatewayCheckout(platform, account, siteB, order, req)
+	checkout, err := a.createGatewayCheckout(platform, channel, account, siteB, order, req)
 	if err != nil {
 		order.Status = model.OrderStatusFailed
 		order.ErrorMessage = err.Error()

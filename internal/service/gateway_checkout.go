@@ -16,7 +16,7 @@ type gatewayCheckoutResult struct {
 
 // createGatewayCheckout 按平台创建支付跳转。
 // Stripe 走路2：B 站壳包 check.php。路1 直连 createStripeCheckoutSession 已不再调用。
-func (a *App) createGatewayCheckout(platform *model.Platform, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
+func (a *App) createGatewayCheckout(platform *model.Platform, channel *model.Channel, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
 	switch platform.Code {
 	case model.PlatformCodeStripe:
 		if _, err := requireStripeSecretKey(account); err != nil {
@@ -25,7 +25,7 @@ func (a *App) createGatewayCheckout(platform *model.Platform, account *model.Cha
 		if _, err := requireStripeWebhookSecret(account); err != nil {
 			return nil, err
 		}
-		result, err := a.hopStripePayToSiteB(platform, account, siteB, order, req)
+		result, err := a.hopStripePayToSiteB(platform, channel, account, siteB, order, req)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrGatewaySiteBFailed, err)
 		}
