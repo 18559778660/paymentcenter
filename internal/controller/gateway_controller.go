@@ -132,6 +132,8 @@ func writeShopyyPayError(c *gin.Context, err error) {
 		response.ShopyyPayFail(c, successLimitFailMessage(err))
 	case errors.Is(err, service.ErrGatewayAccessDenied):
 		response.ShopyyPayFail(c, accessDeniedFailMessage(err))
+	case errors.Is(err, service.ErrGatewayBrandWordDenied):
+		response.ShopyyPayFail(c, brandWordFailMessage(err))
 	default:
 		response.ShopyyPayFail(c, err.Error())
 	}

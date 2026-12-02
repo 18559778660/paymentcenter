@@ -326,6 +326,7 @@ func (a *App) MarkFailed(id, message string) (*model.Order, error) {
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeFailRecord, remark)
 	a.handleChannelFailAutoClose(order)
+	a.handleReturnKeywordsCloseAccount(order, order.ErrorMessage)
 	return order, nil
 }
 

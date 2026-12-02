@@ -27,6 +27,7 @@ var (
 	ErrGatewayDailyLimitReached           = errors.New("gateway daily limit reached")
 	ErrGatewaySuccessLimitReached         = errors.New("gateway success limit reached")
 	ErrGatewayAccessDenied                = errors.New("gateway access denied")
+	ErrGatewayBrandWordDenied             = errors.New("gateway brand word denied")
 )
 
 // GatewayPayRequest 网关支付内部订单字段（由 A 站入参映射而来）。
@@ -119,6 +120,10 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		"",
 		collectAccessLimitRules(route),
 	); err != nil {
+		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
+		return CreateOrderResponse{}, err
+	}
+	if err := a.applyDisableBrandWords(channel, req.Subject, req.OrderGoods); err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
 		return CreateOrderResponse{}, err
 	}
@@ -221,6 +226,7 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		_ = a.store.SaveOrder(order)
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, "创建支付跳转失败: "+err.Error())
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailRecord, "更新订单状态为 failed")
+		a.handleReturnKeywordsCloseAccount(order, err.Error())
 		return CreateOrderResponse{}, err
 	}
 

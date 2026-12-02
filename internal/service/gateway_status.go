@@ -81,6 +81,7 @@ func (a *App) SiteBOrderStatusUpdate(token, orderJSON string) (SiteBOrderStatusU
 		}
 		if order.Status == model.OrderStatusFailed {
 			a.handleChannelFailAutoClose(order)
+			a.handleReturnKeywordsCloseAccount(order, order.ErrorMessage)
 		}
 	}
 	if notifyA {
