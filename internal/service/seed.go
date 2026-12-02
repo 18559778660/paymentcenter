@@ -179,25 +179,33 @@ func (a *App) ensureMenus(seeds []menuSeed) ([]uint, error) {
 				if err := a.store.CreateMenu(menu); err != nil {
 					return err
 				}
-			} else if len(menu.Meta) == 0 && len(item.Meta) > 0 {
-				// 旧数据没有 meta：只补 meta，不覆盖标题路径等
-				menu.Meta = model.JSONMap(item.Meta)
-				if err := a.store.SaveMenu(menu); err != nil {
-					return err
+			} else {
+				changed := false
+				if len(menu.Meta) == 0 && len(item.Meta) > 0 {
+					// 旧数据没有 meta：只补 meta，不覆盖标题路径等
+					menu.Meta = model.JSONMap(item.Meta)
+					changed = true
 				}
-			} else if menu.Component == "/_shared/placeholder" &&
-				item.Component != "" &&
-				item.Component != menu.Component {
-				// 占位页升级为真实页面时，只更新 component
-				menu.Component = item.Component
-				if err := a.store.SaveMenu(menu); err != nil {
-					return err
+				if menu.Component == "" && item.Component != "" {
+					// 库里组件为空时，用种子补上（含占位页）
+					menu.Component = item.Component
+					changed = true
+				} else if menu.Component == "/_shared/placeholder" &&
+					item.Component != "" &&
+					item.Component != menu.Component {
+					// 占位页升级为真实页面时，只更新 component
+					menu.Component = item.Component
+					changed = true
 				}
-			} else if item.Type == model.MenuTypeDir && menu.Type != model.MenuTypeDir {
-				// 种子是目录但库里被标成菜单时，只纠正 type
-				menu.Type = model.MenuTypeDir
-				if err := a.store.SaveMenu(menu); err != nil {
-					return err
+				if item.Type == model.MenuTypeDir && menu.Type != model.MenuTypeDir {
+					// 种子是目录但库里被标成菜单时，只纠正 type
+					menu.Type = model.MenuTypeDir
+					changed = true
+				}
+				if changed {
+					if err := a.store.SaveMenu(menu); err != nil {
+						return err
+					}
 				}
 			}
 			ids = append(ids, menu.ID)
