@@ -41,6 +41,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 	gatewayController := controller.NewGatewayController(app)
 	orderController := controller.NewOrderController(app)
 	orderLogController := controller.NewOrderLogController(app)
+	dashboardController := controller.NewDashboardController(app)
 
 	api := r.Group("/api")
 	{
@@ -164,6 +165,8 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 
 			// 健康检查
 			authed.GET("/health", healthController.Health)
+
+			authed.GET("/dashboard/overview", dashboardController.Overview)
 
 			// 订单管理（查询 / 汇总 / 人工补单）；summary 须在 :id 之前注册
 			authed.GET("/orders", orderController.List)
