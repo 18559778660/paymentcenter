@@ -28,7 +28,7 @@ func (a *App) resolveGatewayRoute(q GatewayPayQuery, country string) (*gatewayRo
 		return nil, ErrGatewayRouteInvalid
 	}
 	if channelName != "" {
-		channel, err := a.store.FindChannelByName(channelName)
+		channel, err := a.findChannelForPayQuery(channelName)
 		if err != nil {
 			if isNotFound(err) {
 				return nil, ErrGatewayRouteInvalid
@@ -114,6 +114,29 @@ func (a *App) pickChannelAccount(channelID uint, accountIDs []uint, country stri
 		}
 	}
 	return pickAccountBySort(pool), nil
+}
+
+// findChannelForPayQuery 解析 ?channel=。填了支付 CODE 的通道只认 CODE，通道名入口作废。
+func (a *App) findChannelForPayQuery(param string) (*model.Channel, error) {
+	param = strings.TrimSpace(param)
+	if param == "" {
+		return nil, ErrGatewayRouteInvalid
+	}
+	byCode, err := a.store.FindChannelByPayCode(param)
+	if err == nil {
+		return byCode, nil
+	}
+	if !isNotFound(err) {
+		return nil, err
+	}
+	byName, err := a.store.FindChannelByName(param)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(byName.PayCode) != "" {
+		return nil, ErrGatewayRouteInvalid
+	}
+	return byName, nil
 }
 
 func pickAccountBySort(pool []model.ChannelAccount) *model.ChannelAccount {

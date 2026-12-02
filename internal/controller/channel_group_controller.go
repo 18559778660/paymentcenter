@@ -168,7 +168,7 @@ func writeChannelGroupError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrChannelGroupInterceptRangeInvalid):
 		response.Fail(c, "限制最小金额不能高于限制最大金额")
 	case errors.Is(err, service.ErrChannelGroupSuccessSettingInvalid):
-		response.Fail(c, "成功设置需同时配置支付频率，以及成功次数或失败次数")
+		response.Fail(c, "成功/失败次数仅对老客户生效，需同时配置老客户判断时间、支付频率，以及成功次数或失败次数")
 	case errors.Is(err, service.ErrChannelGroupMemberBound):
 		response.Fail(c, "该分组仍绑定通道账号，无法删除")
 	default:

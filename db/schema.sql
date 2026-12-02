@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS payment_orders (
   KEY idx_channel_group_id (channel_group_id),
   KEY idx_site_b_id (site_b_id),
   KEY idx_status (status),
-  KEY idx_created_at (created_at)
+  KEY idx_created_at (created_at),
+  KEY idx_orders_customer_limit (merchant_id, customer_email, status, updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS payment_order_logs (

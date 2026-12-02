@@ -142,7 +142,7 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
 		return CreateOrderResponse{}, err
 	}
-	if err := a.applySuccessLimits(collectSuccessLimitRules(route)); err != nil {
+	if err := a.applySuccessLimits(collectSuccessLimitRules(route), merchant.ID, req.CustomerEmail); err != nil {
 		a.appendOrderLog("", merchant.ID, merchantOrder, model.OrderLogTypeFailLog, err.Error())
 		return CreateOrderResponse{}, err
 	}

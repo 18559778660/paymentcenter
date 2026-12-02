@@ -17,6 +17,7 @@ var (
 	ErrChannelSuccessSettingInvalid = errors.New("channel success setting invalid")
 	ErrChannelPlatformInvalid       = errors.New("channel platform invalid")
 	ErrChannelHasAccounts           = errors.New("channel has accounts")
+	ErrChannelPayCodeExists         = errors.New("channel pay code exists")
 )
 
 // ChannelListItem 通道列表行，字段与前端 ChannelRow 对齐。
@@ -183,6 +184,9 @@ func (a *App) CreateChannel(req CreateChannelRequest, operator string) (*Channel
 	} else if err != nil && !isNotFound(err) {
 		return nil, err
 	}
+	if err := a.ensureChannelPayCodeAvailable(req.PayCode, 0); err != nil {
+		return nil, err
+	}
 	platform, err := a.getPlatformByID(req.PlatformID)
 	if err != nil {
 		return nil, err
@@ -206,7 +210,7 @@ func (a *App) CreateChannel(req CreateChannelRequest, operator string) (*Channel
 		OrderNoMode:       defaultString(req.OrderNoMode, "site"),
 		ProductInfo:       defaultString(req.ProductInfo, "kezhan"),
 		ReturnVerify:      defaultString(req.ReturnVerify, "verify"),
-		OldCustomerDays:   defaultInt(req.OldCustomerDays, 30),
+		OldCustomerDays:   req.OldCustomerDays,
 		PayParams:         req.PayParams,
 		ReturnIPWhitelist: req.ReturnIPWhitelist,
 		PayFrequency:      0,
@@ -260,6 +264,9 @@ func (a *App) UpdateChannel(id uint, req UpdateChannelRequest, operator string) 
 			return nil, err
 		}
 	}
+	if err := a.ensureChannelPayCodeAvailable(req.PayCode, item.ID); err != nil {
+		return nil, err
+	}
 	item.Name = name
 	item.PayCode = strings.TrimSpace(req.PayCode)
 	item.PaymentMode = defaultString(req.PaymentMode, item.PaymentMode)
@@ -281,7 +288,7 @@ func (a *App) UpdateChannel(id uint, req UpdateChannelRequest, operator string) 
 	}
 	item.ProductInfo = defaultString(req.ProductInfo, "kezhan")
 	item.ReturnVerify = defaultString(req.ReturnVerify, "verify")
-	item.OldCustomerDays = defaultInt(req.OldCustomerDays, 30)
+	item.OldCustomerDays = req.OldCustomerDays
 	item.AutoShip = req.AutoShip
 	item.ReturnKeywords = req.ReturnKeywords
 	item.UpdatedBy = operator
@@ -303,7 +310,7 @@ func (a *App) UpdateChannelLimits(id uint, req UpdateChannelLimitsRequest, opera
 	if err := validateInterceptRange(req.InterceptMin, req.InterceptMax); err != nil {
 		return nil, err
 	}
-	if err := validateSuccessSetting(req.PayFrequency, req.SuccessCount, req.FailCount); err != nil {
+	if err := validateSuccessSetting(req.PayFrequency, req.SuccessCount, req.FailCount, item.OldCustomerDays); err != nil {
 		return nil, err
 	}
 	item.DailyAmountLimit = req.DailyAmountLimit
@@ -432,7 +439,7 @@ func (a *App) toChannelListItem(item model.Channel, platformMap map[uint]model.P
 		InterceptMin:      item.InterceptMin,
 		Status:            item.Status == model.ChannelStatusEnabled,
 		PaymentMode:       item.PaymentMode,
-		GatewayURL:        a.BuildGatewayURL(item.Name),
+		GatewayURL:        a.BuildGatewayURL(channelPayQueryIdent(item.Name, item.PayCode)),
 		SuccessMode:       resolveSuccessMode(item.PayFrequency, item.SuccessCount, item.FailCount),
 		Countries:         countries,
 		Currencies:        []string(item.Currencies),
@@ -488,13 +495,34 @@ func resolveSuccessMode(payFrequency, successCount, failCount int) string {
 	return "unlimited"
 }
 
-func validateSuccessSetting(payFrequency, successCount, failCount int) error {
+func (a *App) ensureChannelPayCodeAvailable(payCode string, excludeID uint) error {
+	payCode = strings.TrimSpace(payCode)
+	if payCode == "" {
+		return nil
+	}
+	exist, err := a.store.FindChannelByPayCode(payCode)
+	if err != nil {
+		if isNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if exist != nil && exist.ID != excludeID {
+		return ErrChannelPayCodeExists
+	}
+	return nil
+}
+
+func validateSuccessSetting(payFrequency, successCount, failCount, oldCustomerDays int) error {
 	hasFrequency := payFrequency > 0
 	hasCount := successCount > 0 || failCount > 0
 	if hasFrequency && !hasCount {
 		return ErrChannelSuccessSettingInvalid
 	}
 	if hasCount && !hasFrequency {
+		return ErrChannelSuccessSettingInvalid
+	}
+	if (hasFrequency || hasCount) && oldCustomerDays <= 0 {
 		return ErrChannelSuccessSettingInvalid
 	}
 	return nil

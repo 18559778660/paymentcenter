@@ -52,10 +52,10 @@ type SiteBListQuery struct {
 
 // CreateSiteBRequest 新增 B 站。
 type CreateSiteBRequest struct {
-	Domain     string `json:"domain" binding:"required"`
-	PlatformID uint   `json:"platformId" binding:"required"`
-	Framework  string `json:"framework"`
-	IsFtp      *bool  `json:"isFtp"`
+	Domain       string `json:"domain" binding:"required"`
+	PlatformID   uint   `json:"platformId" binding:"required"`
+	Framework    string `json:"framework"`
+	IsFtp        *bool  `json:"isFtp"`
 	Host         string `json:"host"`
 	Account      string `json:"account"`
 	Password     string `json:"password"`
@@ -204,7 +204,7 @@ func (a *App) ListSiteBGateways(siteBID uint) ([]SiteBGatewayItem, error) {
 			Status:      channel.Status == model.ChannelStatusEnabled,
 			PaymentMode: channel.PaymentMode,
 			Remark:      channel.Remark,
-			GatewayURL:  a.BuildGatewayURL(channel.Name),
+			GatewayURL:  a.BuildGatewayURL(channelPayQueryIdent(channel.Name, channel.PayCode)),
 		}
 		if account, ok := accountMap[channel.ID]; ok {
 			item.AccountBound = true

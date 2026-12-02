@@ -226,12 +226,14 @@ func writeChannelError(c *gin.Context, err error) {
 		response.Fail(c, "通道不存在")
 	case errors.Is(err, service.ErrChannelNameExists):
 		response.Fail(c, "通道名已存在")
+	case errors.Is(err, service.ErrChannelPayCodeExists):
+		response.Fail(c, "支付CODE已被其他通道使用")
 	case errors.Is(err, service.ErrChannelNameInvalid):
 		response.Fail(c, "请输入通道名")
 	case errors.Is(err, service.ErrChannelInterceptRangeInvalid):
 		response.Fail(c, "限制最小金额不能高于限制最大金额")
 	case errors.Is(err, service.ErrChannelSuccessSettingInvalid):
-		response.Fail(c, "成功设置需同时配置支付频率，以及成功次数或失败次数")
+		response.Fail(c, "成功/失败次数仅对老客户生效，需同时配置老客户判断时间、支付频率，以及成功次数或失败次数")
 	case errors.Is(err, service.ErrChannelPlatformInvalid):
 		response.Fail(c, "请选择有效通道平台")
 	case errors.Is(err, service.ErrChannelHasAccounts):

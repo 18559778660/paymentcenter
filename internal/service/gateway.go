@@ -21,13 +21,21 @@ func (a *App) buildGatewayPayURL(query string) string {
 	return a.gatewayBaseURL + "/api/gateway/pay?" + query
 }
 
+// channelPayQueryIdent 网关 ?channel= 取值：填了支付 CODE 用 CODE，否则用通道名。
+func channelPayQueryIdent(name, payCode string) string {
+	if code := strings.TrimSpace(payCode); code != "" {
+		return code
+	}
+	return strings.TrimSpace(name)
+}
+
 // BuildGatewayURL 生成 A 站发起支付地址（POST）。
-func (a *App) BuildGatewayURL(channelName string) string {
-	channelName = strings.TrimSpace(channelName)
-	if channelName == "" {
+func (a *App) BuildGatewayURL(channelIdent string) string {
+	channelIdent = strings.TrimSpace(channelIdent)
+	if channelIdent == "" {
 		return ""
 	}
-	return a.buildGatewayPayURL("channel=" + url.QueryEscape(channelName))
+	return a.buildGatewayPayURL("channel=" + url.QueryEscape(channelIdent))
 }
 
 // BuildGroupGatewayURL 生成分组发起支付地址（POST）。

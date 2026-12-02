@@ -11,7 +11,7 @@ import (
 
 const failAutoCloseLookbackDays = 30
 
-// successLimitRule 一层成功设置。通道有成功/失败次数和失败自动关闭；账号目前主要是频率+成功次数。
+// successLimitRule 一层成功设置。通道/分组的频率成功失败只对老客户按邮箱计数；账号仍按号统计。
 type successLimitRule struct {
 	Source          string
 	PayFrequency    int
@@ -19,6 +19,8 @@ type successLimitRule struct {
 	FailCount       int
 	FailAutoClose   int
 	MaxSuccessCount int
+	OldCustomerDays int
+	PerOldCustomer  bool
 	ScopeChannel    string
 	ScopeAccountID  uint
 	ScopeAccountIDs []uint
@@ -32,14 +34,16 @@ func successLimitRuleFromChannel(ch *model.Channel) successLimitRule {
 		return successLimitRule{}
 	}
 	return successLimitRule{
-		Source:        "通道",
-		PayFrequency:  ch.PayFrequency,
-		SuccessCount:  ch.SuccessCount,
-		FailCount:     ch.FailCount,
-		FailAutoClose: ch.FailAutoClose,
-		ScopeChannel:  ch.Name,
-		ChannelID:     ch.ID,
-		UngroupedOnly: true,
+		Source:          "通道",
+		PayFrequency:    ch.PayFrequency,
+		SuccessCount:    ch.SuccessCount,
+		FailCount:       ch.FailCount,
+		FailAutoClose:   ch.FailAutoClose,
+		OldCustomerDays: ch.OldCustomerDays,
+		PerOldCustomer:  true,
+		ScopeChannel:    ch.Name,
+		ChannelID:       ch.ID,
+		UngroupedOnly:   true,
 	}
 }
 
@@ -61,11 +65,13 @@ func successLimitRuleFromGroup(group *model.ChannelGroup) successLimitRule {
 		return successLimitRule{}
 	}
 	return successLimitRule{
-		Source:       "通道分组",
-		PayFrequency: group.PayFrequency,
-		SuccessCount: group.SuccessCount,
-		FailCount:    group.FailCount,
-		ScopeGroupID: group.ID,
+		Source:          "通道分组",
+		PayFrequency:    group.PayFrequency,
+		SuccessCount:    group.SuccessCount,
+		FailCount:       group.FailCount,
+		OldCustomerDays: group.OldCustomerDays,
+		PerOldCustomer:  true,
+		ScopeGroupID:    group.ID,
 	}
 }
 
@@ -105,19 +111,20 @@ func collectSuccessLimitRules(route *gatewayRoute) []successLimitRule {
 	return rules
 }
 
-func (a *App) applySuccessLimits(rules []successLimitRule) error {
+func (a *App) applySuccessLimits(rules []successLimitRule, merchantID uint, email string) error {
+	email = normalizeCustomerEmail(email)
 	for _, rule := range rules {
 		if !rule.enabled() {
 			continue
 		}
-		if err := a.applySuccessLimitRule(rule); err != nil {
+		if err := a.applySuccessLimitRule(rule, merchantID, email); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *App) applySuccessLimitRule(rule successLimitRule) error {
+func (a *App) applySuccessLimitRule(rule successLimitRule, merchantID uint, email string) error {
 	if rule.MaxSuccessCount > 0 {
 		paid, err := a.store.CountOrdersInDailyWindow(store.DailyOrderWindowFilter{
 			Channel:       rule.ScopeChannel,
@@ -134,27 +141,86 @@ func (a *App) applySuccessLimitRule(rule successLimitRule) error {
 			return fmt.Errorf("%w: %s最多收款笔数 %d", ErrGatewaySuccessLimitReached, rule.Source, rule.MaxSuccessCount)
 		}
 	}
-	if rule.PayFrequency <= 0 && rule.FailCount <= 0 && rule.FailAutoClose <= 0 && rule.SuccessCount <= 0 {
+	if rule.PayFrequency > 0 && (rule.SuccessCount > 0 || rule.FailCount > 0) {
+		if rule.PerOldCustomer {
+			if err := a.applyOldCustomerFrequencyLimits(rule, merchantID, email); err != nil {
+				return err
+			}
+		} else {
+			orders, err := a.listSuccessLimitOrders(rule, 0, "")
+			if err != nil {
+				return err
+			}
+			if err := a.checkFrequencyCounts(rule, orders, false); err != nil {
+				return err
+			}
+		}
+	}
+	if rule.FailAutoClose > 0 {
+		orders, err := a.listSuccessLimitOrders(rule, 0, "")
+		if err != nil {
+			return err
+		}
+		if distinctUserFailStreak(orders) >= rule.FailAutoClose {
+			a.closeChannelBySuccessLimit(rule, nil)
+			return fmt.Errorf("%w: %s不同用户连续失败达到 %d，通道已关闭", ErrGatewaySuccessLimitReached, rule.Source, rule.FailAutoClose)
+		}
+	}
+	return nil
+}
+
+// applyOldCustomerFrequencyLimits 通道/分组的支付频率+成功/失败次数：只对老客户按邮箱计数。
+// 新客、没填邮箱、未配置老客户天数，都不走这套，也不再按通道/分组所有人加总。
+func (a *App) applyOldCustomerFrequencyLimits(rule successLimitRule, merchantID uint, email string) error {
+	if rule.OldCustomerDays <= 0 || email == "" || merchantID == 0 {
 		return nil
 	}
-	orders, err := a.listSuccessLimitOrders(rule)
+	old, err := a.isOldCustomer(rule, merchantID, email)
 	if err != nil {
 		return err
+	}
+	if !old {
+		return nil
+	}
+	orders, err := a.listSuccessLimitOrders(rule, merchantID, email)
+	if err != nil {
+		return err
+	}
+	return a.checkFrequencyCounts(rule, orders, true)
+}
+
+func (a *App) isOldCustomer(rule successLimitRule, merchantID uint, email string) (bool, error) {
+	since := time.Now().Add(-time.Duration(rule.OldCustomerDays) * 24 * time.Hour)
+	n, err := a.store.CountOrdersInDailyWindow(store.DailyOrderWindowFilter{
+		Since:         since,
+		MerchantID:    merchantID,
+		CustomerEmail: email,
+		Channel:       rule.ScopeChannel,
+		GroupID:       rule.ScopeGroupID,
+		UngroupedOnly: rule.UngroupedOnly,
+		Statuses:      []model.OrderStatus{model.OrderStatusPaid},
+	})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func (a *App) checkFrequencyCounts(rule successLimitRule, orders []model.Order, oldCustomer bool) error {
+	label := rule.Source
+	if oldCustomer {
+		label += "老客户"
 	}
 	if rule.PayFrequency > 0 && rule.SuccessCount > 0 {
 		paid := countOrdersByStatus(orders, model.OrderStatusPaid)
 		if paid >= rule.SuccessCount {
-			return fmt.Errorf("%w: %s%d天内成功次数 %d", ErrGatewaySuccessLimitReached, rule.Source, rule.PayFrequency, rule.SuccessCount)
+			return fmt.Errorf("%w: %s%d天内成功次数 %d", ErrGatewaySuccessLimitReached, label, rule.PayFrequency, rule.SuccessCount)
 		}
 	}
 	if rule.PayFrequency > 0 && rule.FailCount > 0 {
 		if consecutiveFailCount(orders) >= rule.FailCount {
-			return fmt.Errorf("%w: %s%d天内连续失败 %d 次", ErrGatewaySuccessLimitReached, rule.Source, rule.PayFrequency, rule.FailCount)
+			return fmt.Errorf("%w: %s%d天内连续失败 %d 次", ErrGatewaySuccessLimitReached, label, rule.PayFrequency, rule.FailCount)
 		}
-	}
-	if rule.FailAutoClose > 0 && distinctUserFailStreak(orders) >= rule.FailAutoClose {
-		a.closeChannelBySuccessLimit(rule, nil)
-		return fmt.Errorf("%w: %s不同用户连续失败达到 %d，通道已关闭", ErrGatewaySuccessLimitReached, rule.Source, rule.FailAutoClose)
 	}
 	return nil
 }
@@ -171,7 +237,7 @@ func (a *App) handleChannelFailAutoClose(order *model.Order) {
 		return
 	}
 	rule := successLimitRuleFromChannel(channel)
-	orders, err := a.listSuccessLimitOrders(rule)
+	orders, err := a.listSuccessLimitOrders(rule, 0, "")
 	if err != nil {
 		return
 	}
@@ -191,7 +257,7 @@ func (a *App) closeChannelBySuccessLimit(rule successLimitRule, logOrder *model.
 		fmt.Sprintf("%s不同用户连续失败达到 %d，已自动关闭通道", rule.Source, rule.FailAutoClose))
 }
 
-func (a *App) listSuccessLimitOrders(rule successLimitRule) ([]model.Order, error) {
+func (a *App) listSuccessLimitOrders(rule successLimitRule, merchantID uint, email string) ([]model.Order, error) {
 	days := rule.PayFrequency
 	if days <= 0 {
 		days = failAutoCloseLookbackDays
@@ -202,6 +268,8 @@ func (a *App) listSuccessLimitOrders(rule successLimitRule) ([]model.Order, erro
 	}
 	return a.store.ListOrdersInDailyWindow(store.DailyOrderWindowFilter{
 		Since:         since,
+		MerchantID:    merchantID,
+		CustomerEmail: email,
 		Channel:       rule.ScopeChannel,
 		AccountID:     rule.ScopeAccountID,
 		AccountIDs:    rule.ScopeAccountIDs,
@@ -212,6 +280,10 @@ func (a *App) listSuccessLimitOrders(rule successLimitRule) ([]model.Order, erro
 			model.OrderStatusFailed,
 		},
 	})
+}
+
+func normalizeCustomerEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
 }
 
 func countOrdersByStatus(orders []model.Order, status model.OrderStatus) int {

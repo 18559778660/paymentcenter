@@ -85,6 +85,7 @@ type Store interface {
 	SaveChannel(item *model.Channel) error
 	GetChannelByID(id uint) (*model.Channel, error)
 	FindChannelByName(name string) (*model.Channel, error)
+	FindChannelByPayCode(payCode string) (*model.Channel, error)
 	ListChannels(filter store.ChannelListFilter) ([]model.Channel, error)
 	DeleteChannel(id uint) error
 	CountChannelAccountsByChannelID(channelID uint) (int64, error)

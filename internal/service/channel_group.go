@@ -133,7 +133,7 @@ func (a *App) CreateChannelGroup(req CreateChannelGroupRequest, operator string)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateChannelGroupLimits(req.InterceptMin, req.InterceptMax, req.PayFrequencyDays, req.SuccessLimitCount, req.FailLimitCount); err != nil {
+	if err := validateChannelGroupLimits(req.InterceptMin, req.InterceptMax, req.OldCustomerDays, req.PayFrequencyDays, req.SuccessLimitCount, req.FailLimitCount); err != nil {
 		return nil, err
 	}
 	if exist, err := a.store.FindChannelGroupByCode(code); err == nil && exist != nil {
@@ -192,7 +192,7 @@ func (a *App) UpdateChannelGroup(id uint, req UpdateChannelGroupRequest, operato
 		}
 		return nil, err
 	}
-	if err := validateChannelGroupLimits(req.InterceptMin, req.InterceptMax, req.PayFrequencyDays, req.SuccessLimitCount, req.FailLimitCount); err != nil {
+	if err := validateChannelGroupLimits(req.InterceptMin, req.InterceptMax, req.OldCustomerDays, req.PayFrequencyDays, req.SuccessLimitCount, req.FailLimitCount); err != nil {
 		return nil, err
 	}
 	applyChannelGroupLimits(item, channelGroupLimitsPayload{
@@ -415,7 +415,7 @@ type channelGroupLimitsPayload struct {
 }
 
 func applyChannelGroupLimits(item *model.ChannelGroup, payload channelGroupLimitsPayload) {
-	item.OldCustomerDays = defaultInt(payload.OldCustomerDays, 30)
+	item.OldCustomerDays = payload.OldCustomerDays
 	item.PayFrequency = payload.PayFrequencyDays
 	item.FailCount = payload.FailLimitCount
 	item.SuccessCount = payload.SuccessLimitCount
@@ -445,11 +445,11 @@ func normalizeChannelGroupIdentity(code, name string) (string, string, error) {
 	return code, name, nil
 }
 
-func validateChannelGroupLimits(interceptMin, interceptMax float64, payFrequency, successCount, failCount int) error {
+func validateChannelGroupLimits(interceptMin, interceptMax float64, oldCustomerDays, payFrequency, successCount, failCount int) error {
 	if interceptMin > interceptMax {
 		return ErrChannelGroupInterceptRangeInvalid
 	}
-	if err := validateSuccessSetting(payFrequency, successCount, failCount); err != nil {
+	if err := validateSuccessSetting(payFrequency, successCount, failCount, oldCustomerDays); err != nil {
 		return ErrChannelGroupSuccessSettingInvalid
 	}
 	return nil

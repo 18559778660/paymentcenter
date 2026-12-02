@@ -28,6 +28,9 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 	if err := ensurePaymentOrderChannelGroupIDColumn(db); err != nil {
 		return nil, err
 	}
+	if err := ensurePaymentOrderCustomerLimitIndex(db); err != nil {
+		return nil, err
+	}
 	if err := db.AutoMigrate(
 		&model.Order{},
 		&model.OrderLog{},
@@ -88,6 +91,23 @@ func ensurePaymentOrderChannelGroupIDColumn(db *gorm.DB) error {
 		ALTER TABLE payment_orders
 		ADD COLUMN channel_group_id BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '通道分组ID，走分组网关时快照' AFTER channel_account_id,
 		ADD KEY idx_channel_group_id (channel_group_id)
+	`).Error
+}
+
+func ensurePaymentOrderCustomerLimitIndex(db *gorm.DB) error {
+	var n int64
+	if err := db.Raw(`
+		SELECT COUNT(*) FROM information_schema.STATISTICS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payment_orders' AND INDEX_NAME = 'idx_orders_customer_limit'
+	`).Scan(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return db.Exec(`
+		ALTER TABLE payment_orders
+		ADD KEY idx_orders_customer_limit (merchant_id, customer_email, status, updated_at)
 	`).Error
 }
 
@@ -259,6 +279,8 @@ func (s *MySQLStore) SumPaidOrderAmountsByCurrency() ([]OrderPaidAmountByCurrenc
 // DailyOrderWindowFilter 日限/日收统计窗口。
 type DailyOrderWindowFilter struct {
 	Since         time.Time
+	MerchantID    uint
+	CustomerEmail string
 	Channel       string
 	AccountID     uint
 	AccountIDs    []uint
@@ -273,25 +295,7 @@ func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]m
 		Select("id, channel, channel_account_id, amount, currency, status, updated_at, customer_email, customer_ip").
 		Order("updated_at DESC").
 		Limit(500)
-	if !filter.Since.IsZero() {
-		q = q.Where("updated_at >= ?", filter.Since)
-	}
-	if filter.Channel != "" {
-		q = q.Where("channel = ?", filter.Channel)
-	}
-	if filter.AccountID > 0 {
-		q = q.Where("channel_account_id = ?", filter.AccountID)
-	} else if len(filter.AccountIDs) > 0 {
-		q = q.Where("channel_account_id IN ?", filter.AccountIDs)
-	}
-	if filter.GroupID > 0 {
-		q = q.Where("channel_group_id = ?", filter.GroupID)
-	} else if filter.UngroupedOnly {
-		q = q.Where("channel_group_id = 0")
-	}
-	if len(filter.Statuses) > 0 {
-		q = q.Where("status IN ?", filter.Statuses)
-	}
+	q = applyDailyOrderWindowFilter(q, filter)
 	var list []model.Order
 	err := q.Find(&list).Error
 	return list, err
@@ -299,9 +303,21 @@ func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]m
 
 // CountOrdersInDailyWindow 窗口内指定状态订单数，不截断。Since 为零则不限时间。
 func (s *MySQLStore) CountOrdersInDailyWindow(filter DailyOrderWindowFilter) (int64, error) {
-	q := s.db.Model(&model.Order{})
+	q := applyDailyOrderWindowFilter(s.db.Model(&model.Order{}), filter)
+	var n int64
+	err := q.Count(&n).Error
+	return n, err
+}
+
+func applyDailyOrderWindowFilter(q *gorm.DB, filter DailyOrderWindowFilter) *gorm.DB {
 	if !filter.Since.IsZero() {
 		q = q.Where("updated_at >= ?", filter.Since)
+	}
+	if filter.MerchantID > 0 {
+		q = q.Where("merchant_id = ?", filter.MerchantID)
+	}
+	if email := strings.TrimSpace(filter.CustomerEmail); email != "" {
+		q = q.Where("customer_email = ?", email)
 	}
 	if filter.Channel != "" {
 		q = q.Where("channel = ?", filter.Channel)
@@ -319,9 +335,7 @@ func (s *MySQLStore) CountOrdersInDailyWindow(filter DailyOrderWindowFilter) (in
 	if len(filter.Statuses) > 0 {
 		q = q.Where("status IN ?", filter.Statuses)
 	}
-	var n int64
-	err := q.Count(&n).Error
-	return n, err
+	return q
 }
 
 // OrderLogListFilter 订单日志列表筛选。
@@ -1051,6 +1065,23 @@ func (s *MySQLStore) GetChannelByID(id uint) (*model.Channel, error) {
 func (s *MySQLStore) FindChannelByName(name string) (*model.Channel, error) {
 	var item model.Channel
 	tx := s.db.Where("name = ?", name).Limit(1).Find(&item)
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	if tx.RowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+	return &item, nil
+}
+
+// FindChannelByPayCode 按支付 CODE 查询；空 CODE 不当匹配。
+func (s *MySQLStore) FindChannelByPayCode(payCode string) (*model.Channel, error) {
+	payCode = strings.TrimSpace(payCode)
+	if payCode == "" {
+		return nil, ErrNotFound
+	}
+	var item model.Channel
+	tx := s.db.Where("pay_code = ? AND pay_code <> ''", payCode).Limit(1).Find(&item)
 	if tx.Error != nil {
 		return nil, tx.Error
 	}
