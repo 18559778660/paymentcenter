@@ -22,15 +22,6 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := ensurePaymentOrderSNColumn(db); err != nil {
-		return nil, err
-	}
-	if err := ensurePaymentOrderChannelGroupIDColumn(db); err != nil {
-		return nil, err
-	}
-	if err := ensurePaymentOrderCustomerLimitIndex(db); err != nil {
-		return nil, err
-	}
 	if err := db.AutoMigrate(
 		&model.Order{},
 		&model.OrderLog{},
@@ -56,10 +47,35 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 	); err != nil {
 		return nil, err
 	}
+	if err := ensurePaymentOrderSNColumn(db); err != nil {
+		return nil, err
+	}
+	if err := ensurePaymentOrderChannelGroupIDColumn(db); err != nil {
+		return nil, err
+	}
+	if err := ensurePaymentOrderCustomerLimitIndex(db); err != nil {
+		return nil, err
+	}
 	return &MySQLStore{db: db}, nil
 }
 
+func paymentOrdersTableExists(db *gorm.DB) (bool, error) {
+	var n int64
+	err := db.Raw(`
+		SELECT COUNT(*) FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payment_orders'
+	`).Scan(&n).Error
+	return n > 0, err
+}
+
 func ensurePaymentOrderSNColumn(db *gorm.DB) error {
+	exists, err := paymentOrdersTableExists(db)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
 	var n int64
 	if err := db.Raw(`
 		SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -77,6 +93,13 @@ func ensurePaymentOrderSNColumn(db *gorm.DB) error {
 }
 
 func ensurePaymentOrderChannelGroupIDColumn(db *gorm.DB) error {
+	exists, err := paymentOrdersTableExists(db)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
 	var n int64
 	if err := db.Raw(`
 		SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -95,6 +118,13 @@ func ensurePaymentOrderChannelGroupIDColumn(db *gorm.DB) error {
 }
 
 func ensurePaymentOrderCustomerLimitIndex(db *gorm.DB) error {
+	exists, err := paymentOrdersTableExists(db)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
 	var n int64
 	if err := db.Raw(`
 		SELECT COUNT(*) FROM information_schema.STATISTICS
