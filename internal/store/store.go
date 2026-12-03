@@ -171,6 +171,18 @@ func (s *MySQLStore) GetOrder(id string) (*model.Order, error) {
 	return &order, nil
 }
 
+// CountPendingOrdersByAccount 统计某通道账号超时仍为 pending 的订单数。
+func (s *MySQLStore) CountPendingOrdersByAccount(accountID uint, olderThan time.Time) (int64, error) {
+	if accountID == 0 {
+		return 0, nil
+	}
+	var n int64
+	err := s.db.Model(&model.Order{}).
+		Where("channel_account_id = ? AND status = ? AND updated_at <= ?", accountID, model.OrderStatusPending, olderThan).
+		Count(&n).Error
+	return n, err
+}
+
 // ListOrders 按条件查询订单，按创建时间倒序，最多 200 条。
 func (s *MySQLStore) ListOrders(filter OrderListFilter) ([]*model.Order, error) {
 	q := s.db.Model(&model.Order{})

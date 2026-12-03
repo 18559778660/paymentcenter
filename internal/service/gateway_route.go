@@ -95,9 +95,13 @@ func (a *App) pickChannelAccount(channelID uint, accountIDs []uint, country stri
 	}
 	enabled := make([]model.ChannelAccount, 0, len(accounts))
 	for _, item := range accounts {
-		if item.Status == model.ChannelAccountStatusEnabled {
-			enabled = append(enabled, item)
+		if item.Status != model.ChannelAccountStatusEnabled || channelAccountClosedForRouting(item) {
+			continue
 		}
+		if a.closeChannelAccountIfUnpaidTimeout(item.ID) {
+			continue
+		}
+		enabled = append(enabled, item)
 	}
 	if len(enabled) == 0 {
 		return nil, ErrGatewayAccountUnavailable

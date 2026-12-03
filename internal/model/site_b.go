@@ -3,9 +3,9 @@ package model
 import "time"
 
 const (
-	SiteBFrameworkOther   = "其他"
-	SiteBFrameworkShopyy  = "shopyy"
-	SiteBFrameworkShopify = "shopify"
+	SiteBFrameworkOther     = "其他"
+	SiteBFrameworkWordPress = "wordpress"
+	SiteBFrameworkOpenCart  = "opencart"
 
 	SiteBDefaultRunDirectory = "deal"
 )

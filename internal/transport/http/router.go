@@ -124,6 +124,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			// 通道账号
 			authed.GET("/channel-accounts", channelAccountController.List)
 			authed.POST("/channel-accounts", channelAccountController.Create)
+			authed.POST("/channel-accounts/clear-closed", channelAccountController.ClearClosed)
 			authed.PUT("/channel-accounts/:id", channelAccountController.Update)
 			authed.PUT("/channel-accounts/:id/limits", channelAccountController.UpdateLimits)
 			authed.PUT("/channel-accounts/:id/status", channelAccountController.SetStatus)

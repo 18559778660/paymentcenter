@@ -226,7 +226,12 @@ func (a *App) GatewayPay(req GatewayPayRequest, q GatewayPayQuery, secretKey str
 		_ = a.store.SaveOrder(order)
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, "创建支付跳转失败: "+err.Error())
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailRecord, "更新订单状态为 failed")
-		a.handleReturnKeywordsCloseAccount(order, err.Error())
+		if isSiteBUnreachable(err) {
+			a.closeChannelAccountIfSiteBUnreachable(order.ChannelAccountID, err)
+			a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, "B站打不开，已关闭通道账号")
+		} else {
+			a.handleReturnKeywordsCloseAccount(order, err.Error())
+		}
 		return CreateOrderResponse{}, err
 	}
 

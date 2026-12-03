@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	ErrChannelAccountClosedFilterInvalid   = errors.New("channel account closed filter invalid")
 	ErrChannelAccountNotFound              = errors.New("channel account not found")
 	ErrChannelAccountNoInvalid             = errors.New("channel account no invalid")
 	ErrChannelAccountChannelInvalid        = errors.New("channel account channel invalid")
@@ -385,6 +386,53 @@ func (a *App) UpdateChannelAccountLimits(id uint, req UpdateChannelAccountLimits
 	return a.getChannelAccountItem(item.ID)
 }
 
+type ClearClosedAccountsRequest struct {
+	ListFilter string `json:"listFilter"`
+	IDs        []uint `json:"ids"`
+}
+
+// ClearClosedAccounts 清空跳转未付 / 账号受限 / B站打不开列表标记；三个标记都去掉后重新启用。
+func (a *App) ClearClosedAccounts(req ClearClosedAccountsRequest, operator string) error {
+	filter := strings.TrimSpace(req.ListFilter)
+	if filter != "unpaid" && filter != "restricted" && filter != "closed8" {
+		return ErrChannelAccountClosedFilterInvalid
+	}
+	list, err := a.store.ListChannelAccounts(store.ChannelAccountListFilter{ListFilter: filter})
+	if err != nil {
+		return err
+	}
+	idSet := map[uint]struct{}{}
+	for _, id := range req.IDs {
+		if id > 0 {
+			idSet[id] = struct{}{}
+		}
+	}
+	for i := range list {
+		item := list[i]
+		if len(idSet) > 0 {
+			if _, ok := idSet[item.ID]; !ok {
+				continue
+			}
+		}
+		switch filter {
+		case "unpaid":
+			item.UnpaidClosed = false
+		case "restricted":
+			item.RestrictedClosed = false
+		case "closed8":
+			item.CannotOpenAt8 = false
+		}
+		if !item.UnpaidClosed && !item.RestrictedClosed && !item.CannotOpenAt8 {
+			item.Status = model.ChannelAccountStatusEnabled
+		}
+		item.UpdatedBy = operator
+		if err := a.store.SaveChannelAccount(&item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SetChannelAccountStatus 启用/禁用通道账号。
 func (a *App) SetChannelAccountStatus(id uint, enabled bool, operator string) (*ChannelAccountListItem, error) {
 	item, err := a.store.GetChannelAccountByID(id)
@@ -396,6 +444,9 @@ func (a *App) SetChannelAccountStatus(id uint, enabled bool, operator string) (*
 	}
 	if enabled {
 		item.Status = model.ChannelAccountStatusEnabled
+		item.UnpaidClosed = false
+		item.RestrictedClosed = false
+		item.CannotOpenAt8 = false
 	} else {
 		item.Status = model.ChannelAccountStatusDisabled
 	}

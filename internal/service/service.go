@@ -13,6 +13,7 @@ type Store interface {
 	SaveOrder(order *model.Order) error
 	GetOrder(id string) (*model.Order, error)
 	ListOrders(filter store.OrderListFilter) ([]*model.Order, error)
+	CountPendingOrdersByAccount(accountID uint, olderThan time.Time) (int64, error)
 	CountOrdersByStatus() ([]store.OrderStatusCount, error)
 	SumPaidOrderAmountsByCurrency() ([]store.OrderPaidAmountByCurrency, error)
 	ListPaidOrdersForHome() ([]store.PaidOrderHomeRow, error)

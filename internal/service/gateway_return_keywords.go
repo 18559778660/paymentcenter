@@ -45,9 +45,9 @@ func (a *App) handleReturnKeywordsCloseAccount(order *model.Order, text string) 
 	if account.Status == model.ChannelAccountStatusDisabled {
 		return
 	}
-	if _, err := a.SetChannelAccountStatus(account.ID, false, "system"); err != nil {
+	if !a.closeChannelAccountForReason(account.ID, "restricted", "system") {
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog,
-			fmt.Sprintf("命中返回关键词「%s」，关闭通道账号失败: %s", matched, err.Error()))
+			fmt.Sprintf("命中返回关键词「%s」，关闭通道账号失败", matched))
 		return
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog,

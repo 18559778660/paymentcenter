@@ -152,6 +152,20 @@ func (m *ChannelAccountController) SetStatus(c *gin.Context) {
 	response.Success(c, item)
 }
 
+// ClearClosed 清空关闭列表标记。
+func (m *ChannelAccountController) ClearClosed(c *gin.Context) {
+	var req service.ClearClosedAccountsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Fail(c, "参数错误")
+		return
+	}
+	if err := m.app.ClearClosedAccounts(req, operatorName(c)); err != nil {
+		writeChannelAccountError(c, err)
+		return
+	}
+	response.SuccessMsg(c, nil, "cleared")
+}
+
 // Delete 删除通道账号。
 func (m *ChannelAccountController) Delete(c *gin.Context) {
 	id, err := parseChannelAccountID(c)
@@ -176,6 +190,8 @@ func parseChannelAccountID(c *gin.Context) (uint, error) {
 
 func writeChannelAccountError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, service.ErrChannelAccountClosedFilterInvalid):
+		response.Fail(c, "关闭列表类型无效")
 	case errors.Is(err, service.ErrChannelAccountNotFound):
 		response.Fail(c, "通道账号不存在")
 	case errors.Is(err, service.ErrChannelAccountNoInvalid):
