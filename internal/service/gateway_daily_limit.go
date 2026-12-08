@@ -213,6 +213,172 @@ func (a *App) fillAccountDailyRecv(row *ChannelAccountListItem) {
 	row.DailyRecvAmount = stat.AmountUSD
 }
 
+type remainAccount struct {
+	id         uint
+	resetHour  int
+	dailyLimit float64
+	bucketIDs  []uint
+}
+
+type remainStat struct {
+	Total   float64
+	Balance float64
+}
+
+// computeRemainByBucket 总额=启用账号日限之和，余额=总额-这些账号当日已支付日收（按各自 ResetHour）。
+func (a *App) computeRemainByBucket(accounts []remainAccount) map[uint]remainStat {
+	out := make(map[uint]remainStat)
+	if len(accounts) == 0 {
+		return out
+	}
+	now := time.Now()
+	accountIDs := make([]uint, 0, len(accounts))
+	sinceByAccount := make(map[uint]time.Time, len(accounts))
+	bucketsByAccount := make(map[uint][]uint, len(accounts))
+	var minSince time.Time
+	for _, account := range accounts {
+		for _, bucketID := range account.bucketIDs {
+			st := out[bucketID]
+			st.Total += account.dailyLimit
+			out[bucketID] = st
+		}
+		accountIDs = append(accountIDs, account.id)
+		since := dailyWindowStart(now, account.resetHour)
+		sinceByAccount[account.id] = since
+		bucketsByAccount[account.id] = account.bucketIDs
+		if minSince.IsZero() || since.Before(minSince) {
+			minSince = since
+		}
+	}
+	for id, st := range out {
+		st.Total = roundMoney2(st.Total)
+		st.Balance = st.Total
+		out[id] = st
+	}
+
+	orders, err := a.store.ListOrdersInDailyWindow(store.DailyOrderWindowFilter{
+		Since:      minSince,
+		AccountIDs: accountIDs,
+		Statuses:   []model.OrderStatus{model.OrderStatusPaid},
+		SkipLimit:  true,
+	})
+	if err != nil {
+		return out
+	}
+	recvByBucket := make(map[uint]float64, len(out))
+	for _, order := range orders {
+		since, ok := sinceByAccount[order.ChannelAccountID]
+		if !ok || order.UpdatedAt.Before(since) {
+			continue
+		}
+		usd := a.convertMajorAmount(
+			stripeMinorToMajor(order.Amount, order.Currency),
+			order.Currency,
+			"USD",
+		)
+		for _, bucketID := range bucketsByAccount[order.ChannelAccountID] {
+			recvByBucket[bucketID] += usd
+		}
+	}
+	for id, st := range out {
+		st.Balance = roundMoney2(st.Total - roundMoney2(recvByBucket[id]))
+		out[id] = st
+	}
+	return out
+}
+
+func remainAccountFromEnabled(account model.ChannelAccount, bucketIDs []uint) (remainAccount, bool) {
+	if account.Status != model.ChannelAccountStatusEnabled || len(bucketIDs) == 0 {
+		return remainAccount{}, false
+	}
+	return remainAccount{
+		id:         account.ID,
+		resetHour:  account.ResetHour,
+		dailyLimit: account.DailyAmountLimit,
+		bucketIDs:  bucketIDs,
+	}, true
+}
+
+// applyChannelRemain 通道列表剩余金额：该通道下启用账号。
+func (a *App) applyChannelRemain(rows []ChannelListItem) []ChannelListItem {
+	if len(rows) == 0 {
+		return rows
+	}
+	needed := make(map[uint]struct{}, len(rows))
+	for i := range rows {
+		needed[rows[i].ID] = struct{}{}
+		rows[i].TotalAmount = 0
+		rows[i].Balance = 0
+	}
+	accounts, err := a.store.ListChannelAccounts(store.ChannelAccountListFilter{})
+	if err != nil {
+		return rows
+	}
+	items := make([]remainAccount, 0)
+	for _, account := range accounts {
+		if _, ok := needed[account.ChannelID]; !ok {
+			continue
+		}
+		item, ok := remainAccountFromEnabled(account, []uint{account.ChannelID})
+		if !ok {
+			continue
+		}
+		items = append(items, item)
+	}
+	stats := a.computeRemainByBucket(items)
+	for i := range rows {
+		st := stats[rows[i].ID]
+		rows[i].TotalAmount = st.Total
+		rows[i].Balance = st.Balance
+	}
+	return rows
+}
+
+// applyGroupRemain 分组列表剩余金额：该分组内启用账号，算法与通道列表相同。
+func (a *App) applyGroupRemain(rows []ChannelGroupListItem) []ChannelGroupListItem {
+	if len(rows) == 0 {
+		return rows
+	}
+	needed := make(map[uint]struct{}, len(rows))
+	groupIDs := make([]uint, 0, len(rows))
+	for i := range rows {
+		needed[rows[i].ID] = struct{}{}
+		groupIDs = append(groupIDs, rows[i].ID)
+		rows[i].TotalAmount = 0
+		rows[i].Balance = 0
+	}
+	members, err := a.store.ListChannelGroupMembersByGroupIDs(groupIDs)
+	if err != nil {
+		return rows
+	}
+	accounts, err := a.store.ListChannelAccounts(store.ChannelAccountListFilter{})
+	if err != nil {
+		return rows
+	}
+	bucketsByAccount := make(map[uint][]uint, len(members))
+	for _, member := range members {
+		if _, ok := needed[member.GroupID]; !ok {
+			continue
+		}
+		bucketsByAccount[member.ChannelAccountID] = append(bucketsByAccount[member.ChannelAccountID], member.GroupID)
+	}
+	items := make([]remainAccount, 0)
+	for _, account := range accounts {
+		item, ok := remainAccountFromEnabled(account, bucketsByAccount[account.ID])
+		if !ok {
+			continue
+		}
+		items = append(items, item)
+	}
+	stats := a.computeRemainByBucket(items)
+	for i := range rows {
+		st := stats[rows[i].ID]
+		rows[i].TotalAmount = st.Total
+		rows[i].Balance = st.Balance
+	}
+	return rows
+}
+
 // dailyWindowStart 北京时间当日 ResetHour 点；已过该点用今天，否则用昨天。
 func dailyWindowStart(now time.Time, resetHour int) time.Time {
 	if resetHour < 0 {

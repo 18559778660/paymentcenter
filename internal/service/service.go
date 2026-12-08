@@ -126,6 +126,7 @@ type Store interface {
 	RemoveChannelGroupMember(groupID, accountID uint) error
 	ListChannelGroupMemberAccountIDs(groupID uint) ([]uint, error)
 	ListChannelGroupMembersByAccountIDs(accountIDs []uint) ([]model.ChannelGroupMember, error)
+	ListChannelGroupMembersByGroupIDs(groupIDs []uint) ([]model.ChannelGroupMember, error)
 	ListUsersByType(userType string, filter store.AssignUserListFilter) ([]model.User, error)
 	CountChannelAccountsByAssignedUserIDs(userIDs []uint) (map[uint]int64, error)
 	CreateStripeWordBank(item *model.StripeWordBank) error

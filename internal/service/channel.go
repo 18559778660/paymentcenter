@@ -170,7 +170,7 @@ func (a *App) ListChannels(q ChannelListQuery) ([]ChannelListItem, error) {
 		}
 		out = append(out, *row)
 	}
-	return out, nil
+	return a.applyChannelRemain(out), nil
 }
 
 // CreateChannel 新增通道。
@@ -241,7 +241,7 @@ func (a *App) CreateChannel(req CreateChannelRequest, operator string) (*Channel
 	if err := a.store.CreateChannel(item); err != nil {
 		return nil, err
 	}
-	return a.buildChannelListItem(*item, nil)
+	return a.buildChannelListItemWithRemain(*item, nil)
 }
 
 // UpdateChannel 编辑通道信息。
@@ -295,7 +295,7 @@ func (a *App) UpdateChannel(id uint, req UpdateChannelRequest, operator string) 
 	if err := a.store.SaveChannel(item); err != nil {
 		return nil, err
 	}
-	return a.buildChannelListItem(*item, nil)
+	return a.buildChannelListItemWithRemain(*item, nil)
 }
 
 // UpdateChannelLimits 更新限制配置。
@@ -338,7 +338,7 @@ func (a *App) UpdateChannelLimits(id uint, req UpdateChannelLimitsRequest, opera
 	if err := a.store.SaveChannel(item); err != nil {
 		return nil, err
 	}
-	return a.buildChannelListItem(*item, nil)
+	return a.buildChannelListItemWithRemain(*item, nil)
 }
 
 // SetChannelStatus 启用/禁用通道。
@@ -359,7 +359,7 @@ func (a *App) SetChannelStatus(id uint, enabled bool, operator string) (*Channel
 	if err := a.store.SaveChannel(item); err != nil {
 		return nil, err
 	}
-	return a.buildChannelListItem(*item, nil)
+	return a.buildChannelListItemWithRemain(*item, nil)
 }
 
 // DeleteChannel 删除通道，仍有关联通道账号时不允许删除。
@@ -401,6 +401,15 @@ func (a *App) buildChannelListItem(item model.Channel, platformMap map[uint]mode
 	out.AccountCount = int(count)
 	a.fillChannelDailyRecv(&out)
 	return &out, nil
+}
+
+func (a *App) buildChannelListItemWithRemain(item model.Channel, platformMap map[uint]model.Platform) (*ChannelListItem, error) {
+	row, err := a.buildChannelListItem(item, platformMap)
+	if err != nil {
+		return nil, err
+	}
+	filled := a.applyChannelRemain([]ChannelListItem{*row})
+	return &filled[0], nil
 }
 
 // toChannelListItem 转换通道列表项。

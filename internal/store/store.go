@@ -329,14 +329,17 @@ type DailyOrderWindowFilter struct {
 	GroupID       uint
 	UngroupedOnly bool
 	Statuses      []model.OrderStatus
+	SkipLimit     bool
 }
 
 // ListOrdersInDailyWindow 窗口内指定状态的订单，只取日限统计需要的字段。
 func (s *MySQLStore) ListOrdersInDailyWindow(filter DailyOrderWindowFilter) ([]model.Order, error) {
 	q := s.db.Model(&model.Order{}).
 		Select("id, channel, channel_account_id, amount, currency, status, updated_at, customer_email, customer_ip").
-		Order("updated_at DESC").
-		Limit(500)
+		Order("updated_at DESC")
+	if !filter.SkipLimit {
+		q = q.Limit(500)
+	}
 	q = applyDailyOrderWindowFilter(q, filter)
 	var list []model.Order
 	err := q.Find(&list).Error
@@ -1672,6 +1675,16 @@ func (s *MySQLStore) ListChannelGroupMembersByAccountIDs(accountIDs []uint) ([]m
 	}
 	var list []model.ChannelGroupMember
 	err := s.db.Where("channel_account_id IN ?", accountIDs).Find(&list).Error
+	return list, err
+}
+
+// ListChannelGroupMembersByGroupIDs 查询若干分组下的账号关系。
+func (s *MySQLStore) ListChannelGroupMembersByGroupIDs(groupIDs []uint) ([]model.ChannelGroupMember, error) {
+	if len(groupIDs) == 0 {
+		return []model.ChannelGroupMember{}, nil
+	}
+	var list []model.ChannelGroupMember
+	err := s.db.Where("group_id IN ?", groupIDs).Find(&list).Error
 	return list, err
 }
 

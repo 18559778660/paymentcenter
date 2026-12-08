@@ -47,7 +47,7 @@ func (a *App) SetChannelPackage(id uint, relativePath, operator string) (*Channe
 	if oldPath != "" && oldPath != relativePath {
 		removeChannelPackageFile(oldPath)
 	}
-	out, err := a.buildChannelListItem(*item, nil)
+	out, err := a.buildChannelListItemWithRemain(*item, nil)
 	if err != nil {
 		return nil, err
 	}

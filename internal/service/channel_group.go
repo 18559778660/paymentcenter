@@ -124,7 +124,7 @@ func (a *App) ListChannelGroups(q ChannelGroupListQuery) ([]ChannelGroupListItem
 		}
 		out = append(out, row)
 	}
-	return out, nil
+	return a.applyGroupRemain(out), nil
 }
 
 // CreateChannelGroup 新增通道分组。
@@ -344,7 +344,8 @@ func (a *App) getChannelGroupItem(id uint) (*ChannelGroupListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &row, nil
+	filled := a.applyGroupRemain([]ChannelGroupListItem{row})
+	return &filled[0], nil
 }
 
 // toChannelGroupListItem 转换通道分组列表项。
