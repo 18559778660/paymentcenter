@@ -61,6 +61,33 @@ func (g *GatewayController) Pay(c *gin.Context) {
 	response.ShopyyPaySuccess(c, res.CheckoutURL, res.PayCode, res.PayHTMLType)
 }
 
+// GetInfo B 站 hop 后反查订单，返回与 get_order 相同的 JSON。
+func (g *GatewayController) GetInfo(c *gin.Context) {
+	token := firstNonEmptyHeader(c, "Api-Token", "api-token")
+	invoice := firstNonEmpty(
+		c.Query("invoice"),
+		c.Query("InvoiceNumber"),
+		c.PostForm("InvoiceNumber"),
+		c.PostForm("invoice"),
+		c.PostForm("sys_order_id"),
+	)
+	info, err := g.app.SiteBGetInfo(token, invoice)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": 1, "msg": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, info)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
 // OrderStatusUpdate B 站壳包回写支付状态。路径必须是 /api/gateway/orderStatusUpdate。
 func (g *GatewayController) OrderStatusUpdate(c *gin.Context) {
 	token := firstNonEmptyHeader(c, "Api-Token", "api-token")

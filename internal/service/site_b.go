@@ -365,7 +365,7 @@ func normalizeSiteBFramework(framework string) (string, error) {
 	switch strings.TrimSpace(framework) {
 	case "", model.SiteBFrameworkOther:
 		return model.SiteBFrameworkOther, nil
-	case model.SiteBFrameworkWordPress, model.SiteBFrameworkOpenCart:
+	case model.SiteBFrameworkWordPress, model.SiteBFrameworkOpenCart, model.SiteBFrameworkSaaS:
 		return strings.TrimSpace(framework), nil
 	default:
 		return "", ErrSiteBFrameworkInvalid

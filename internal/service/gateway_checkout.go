@@ -15,7 +15,7 @@ type gatewayCheckoutResult struct {
 }
 
 // createGatewayCheckout 按平台创建支付跳转。
-// Stripe 走路2：B 站壳包 check.php。路1 直连 createStripeCheckoutSession 已不再调用。
+// Stripe 走路2：B 站接单（壳包 check.php 或 saas B /topwin/check）。路1 直连已不再调用。
 func (a *App) createGatewayCheckout(platform *model.Platform, channel *model.Channel, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
 	switch platform.Code {
 	case model.PlatformCodeStripe:

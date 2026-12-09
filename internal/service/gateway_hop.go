@@ -17,12 +17,12 @@ import (
 	"paymentcenter/internal/model"
 )
 
-// 本文件把 Stripe 支付中转到 B 站壳包。
-// 支付中心建单后 POST {B域名}/{运行目录}/check.php，解析壳包返回的
-// pay_skip_url / pay_code / pay_html_type，再回给 A 站。
+// 本文件把 Stripe 支付中转到 B 站。
+// 壳包 POST {B域名}/{运行目录}/check.php；saas B POST {B域名}/topwin/check。
+// 解析返回的 pay_skip_url / pay_code / pay_html_type，再回给 A 站。
 // 由 createGatewayCheckout 调用，不是独立对外接口。
 
-// hopStripePayToSiteB 向 B 站壳包 POST check.php，用返回的 pay_skip_url 作为 A 站跳转地址。
+// hopStripePayToSiteB 向 B 站接单入口 POST，用返回的 pay_skip_url 作为 A 站跳转地址。
 func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Channel, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
 	if siteB == nil || strings.TrimSpace(siteB.Domain) == "" {
 		return nil, fmt.Errorf("通道账号未绑定可用 B 站")
@@ -48,7 +48,7 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 		return nil, err
 	}
 
-	checkURL := buildSiteBCheckURL(siteB.Domain, siteB.RunDirectory)
+	checkURL := buildSiteBCheckURL(siteB)
 	sysURL := strings.TrimRight(a.gatewayBaseURL, "/") + "/api/gateway"
 	getInfoURL := strings.TrimRight(a.gatewayBaseURL, "/") + "/api/gateway/getInfo"
 	accessToken := a.issueSiteBAccessToken(order.ID)
@@ -77,7 +77,11 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 	}
 
 	siteMode := strings.TrimSpace(req.SiteMode)
-	if siteMode == "" {
+	if siteBUsesSaaSCheck(siteB) {
+		if siteMode == "" || siteMode == "1" {
+			siteMode = "4"
+		}
+	} else if siteMode == "" {
 		siteMode = "1"
 	}
 
@@ -108,13 +112,28 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 	return result, nil
 }
 
-// buildSiteBCheckURL 拼壳包入口地址 https://{域名}/{运行目录}/check.php。
-func buildSiteBCheckURL(domain, runDirectory string) string {
+// siteBUsesSaaSCheck saas B 固定接单 /topwin/check，不走壳包 check.php。
+func siteBUsesSaaSCheck(siteB *model.SiteB) bool {
+	return siteB != nil && strings.EqualFold(strings.TrimSpace(siteB.Framework), model.SiteBFrameworkSaaS)
+}
+
+func siteBPublicDomain(domain string) string {
 	domain = strings.TrimSpace(strings.ToLower(domain))
 	domain = strings.TrimPrefix(domain, "https://")
 	domain = strings.TrimPrefix(domain, "http://")
-	domain = strings.Trim(domain, "/")
-	runDirectory = strings.Trim(strings.TrimSpace(runDirectory), "/")
+	return strings.Trim(domain, "/")
+}
+
+// buildSiteBCheckURL 拼 B 站接单地址。saas B 为 /topwin/check，壳包为 /{运行目录}/check.php。
+func buildSiteBCheckURL(siteB *model.SiteB) string {
+	if siteB == nil {
+		return ""
+	}
+	domain := siteBPublicDomain(siteB.Domain)
+	if siteBUsesSaaSCheck(siteB) {
+		return "https://" + domain + "/topwin/check"
+	}
+	runDirectory := strings.Trim(strings.TrimSpace(siteB.RunDirectory), "/")
 	if runDirectory == "" {
 		runDirectory = model.SiteBDefaultRunDirectory
 	}
@@ -167,22 +186,50 @@ func siteBIPWhitelist(channel *model.Channel) string {
 	return strings.Join(out, ",")
 }
 
-// issueSiteBAccessToken 签发 B 回调支付中心时用的 access_token。
-func (a *App) issueSiteBAccessToken(orderID string) string {
+func (a *App) signSiteBAccessHMAC(orderID string) string {
 	mac := hmac.New(sha256.New, []byte(a.authSecret))
 	mac.Write([]byte(strings.TrimSpace(orderID)))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// issueSiteBAccessToken 签发 B 回调支付中心时用的 access_token。
+// 新格式 orderID.hmac，getInfo 空表单也能认出订单；旧壳包只存 hmac 的仍可校验。
+func (a *App) issueSiteBAccessToken(orderID string) string {
+	orderID = strings.TrimSpace(orderID)
+	return orderID + "." + a.signSiteBAccessHMAC(orderID)
+}
+
+func siteBAccessTokenOrderID(token string) string {
+	token = strings.TrimSpace(token)
+	id, sig, ok := strings.Cut(token, ".")
+	if !ok || strings.TrimSpace(id) == "" || strings.TrimSpace(sig) == "" {
+		return ""
+	}
+	return strings.TrimSpace(id)
 }
 
 // verifySiteBAccessToken 校验 B 带回的 api-token 是否与该订单签发值一致。
 func (a *App) verifySiteBAccessToken(orderID, token string) bool {
 	orderID = strings.TrimSpace(orderID)
 	token = strings.TrimSpace(token)
-	if orderID == "" || token == "" {
+	if token == "" {
 		return false
 	}
-	expected := a.issueSiteBAccessToken(orderID)
-	return hmac.Equal([]byte(expected), []byte(token))
+	hmacPart := token
+	if id, sig, ok := strings.Cut(token, "."); ok && strings.TrimSpace(id) != "" && strings.TrimSpace(sig) != "" {
+		id = strings.TrimSpace(id)
+		if orderID == "" {
+			orderID = id
+		} else if orderID != id {
+			return false
+		}
+		hmacPart = strings.TrimSpace(sig)
+	}
+	if orderID == "" || hmacPart == "" {
+		return false
+	}
+	expected := a.signSiteBAccessHMAC(orderID)
+	return hmac.Equal([]byte(expected), []byte(hmacPart))
 }
 
 // buildSiteBOrderInfo 组装壳包 get_order / getInfoUrl 所需的订单、密钥结构。
@@ -292,7 +339,7 @@ func (a *App) buildSiteBOrderInfo(account *model.ChannelAccount, order *model.Or
 			"order_id":     order.ID,
 			"order_number": order.MerchantOrder,
 			"amount":       amountMajor,
-			"status":       siteBOrderStatusPaying,
+			"status":       siteBStatusFromOrder(order),
 			"cancel_url":   firstNonEmpty(req.CancelURL, order.ReturnURL),
 			"result_url":   firstNonEmpty(req.ResultURL, order.ReturnURL),
 			"return_url":   order.ReturnURL,
@@ -337,7 +384,7 @@ func siteBOrderGoods(order *model.Order, subject string) ([]map[string]interface
 	return out, nil
 }
 
-// postSiteBForm POST application/x-www-form-urlencoded 到壳包 check.php。
+// postSiteBForm POST application/x-www-form-urlencoded 到 B 站接单入口。
 func postSiteBForm(target string, form url.Values) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -349,7 +396,7 @@ func postSiteBForm(target string, form url.Values) ([]byte, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("请求 B 站 check.php 失败: %w", err)
+		return nil, fmt.Errorf("请求 B 站接单失败: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -358,7 +405,7 @@ func postSiteBForm(target string, form url.Values) ([]byte, error) {
 		return nil, fmt.Errorf("读取 B 站响应失败: %w", err)
 	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("B 站 check.php HTTP %d: %s", resp.StatusCode, truncateNotifyBody(body))
+		return nil, fmt.Errorf("B 站接单 HTTP %d: %s", resp.StatusCode, truncateNotifyBody(body))
 	}
 	return body, nil
 }

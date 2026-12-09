@@ -58,13 +58,16 @@ func isSiteBUnreachable(err error) bool {
 		return false
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "请求 B 站 check.php 失败") {
+	if strings.Contains(msg, "请求 B 站接单失败") || strings.Contains(msg, "请求 B 站 check.php 失败") {
 		return true
 	}
 	if strings.Contains(msg, "读取 B 站响应失败") {
 		return true
 	}
-	if strings.Contains(msg, "B 站 check.php HTTP 502") ||
+	if strings.Contains(msg, "B 站接单 HTTP 502") ||
+		strings.Contains(msg, "B 站接单 HTTP 503") ||
+		strings.Contains(msg, "B 站接单 HTTP 504") ||
+		strings.Contains(msg, "B 站 check.php HTTP 502") ||
 		strings.Contains(msg, "B 站 check.php HTTP 503") ||
 		strings.Contains(msg, "B 站 check.php HTTP 504") {
 		return true

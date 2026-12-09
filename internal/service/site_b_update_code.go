@@ -81,6 +81,10 @@ func (a *App) updateOneSiteBCode(id uint, operator string) UpdateSiteBCodeResult
 		return result
 	}
 	result.Domain = siteB.Domain
+	if siteBUsesSaaSCheck(siteB) {
+		result.Message = "saas B 无需更新代码"
+		return result
+	}
 
 	platform, err := a.getPlatformByID(siteB.PlatformID)
 	if err != nil {

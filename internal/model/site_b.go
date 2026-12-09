@@ -6,6 +6,7 @@ const (
 	SiteBFrameworkOther     = "其他"
 	SiteBFrameworkWordPress = "wordpress"
 	SiteBFrameworkOpenCart  = "opencart"
+	SiteBFrameworkSaaS      = "saas"
 
 	SiteBDefaultRunDirectory = "deal"
 )
