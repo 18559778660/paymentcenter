@@ -24,21 +24,38 @@ import (
 
 // hopStripePayToSiteB 向 B 站接单入口 POST，用返回的 pay_skip_url 作为 A 站跳转地址。
 func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Channel, account *model.ChannelAccount, siteB *model.SiteB, order *model.Order, req GatewayPayRequest) (*gatewayCheckoutResult, error) {
+	logHop := func(target, reqBody, resp, msg string, ok bool) {
+		if order != nil && strings.TrimSpace(order.MerchantOrder) != "" {
+			if strings.TrimSpace(msg) == "" {
+				msg = "订单 " + order.MerchantOrder
+			} else {
+				msg = "订单 " + order.MerchantOrder + "：" + msg
+			}
+		}
+		a.appendSiteBHTTPLog(siteB, "gateway", model.SystemLogActionGatewayHop, target, reqBody, resp, msg, ok)
+	}
+
 	if siteB == nil || strings.TrimSpace(siteB.Domain) == "" {
+		logHop("", "", "", "通道账号未绑定可用 B 站", false)
 		return nil, fmt.Errorf("通道账号未绑定可用 B 站")
 	}
+	checkURL := buildSiteBCheckURL(siteB)
 	if !siteB.Status {
+		logHop(checkURL, "", "", "B站已停用", false)
 		return nil, fmt.Errorf("B站已停用")
 	}
 	if !isSafeSiteBHost(siteB.Domain) {
+		logHop(checkURL, "", "", "B站域名无效", false)
 		return nil, fmt.Errorf("B站域名无效")
 	}
 	if strings.TrimSpace(a.gatewayBaseURL) == "" {
+		logHop(checkURL, "", "", "未配置 GATEWAY_BASE_URL，无法把回调地址传给 B 站", false)
 		return nil, fmt.Errorf("未配置 GATEWAY_BASE_URL，无法把回调地址传给 B 站")
 	}
 
 	paymentCode, err := channelPaymentCode(platform)
 	if err != nil {
+		logHop(checkURL, "", "", err.Error(), false)
 		return nil, err
 	}
 	if siteBUsesSaaSCheck(siteB) {
@@ -49,24 +66,27 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 
 	sk, err := requireStripeSecretKey(account)
 	if err != nil {
+		logHop(checkURL, "", "", err.Error(), false)
 		return nil, err
 	}
 	wb, err := requireStripeWebhookSecret(account)
 	if err != nil {
+		logHop(checkURL, "", "", err.Error(), false)
 		return nil, err
 	}
 
-	checkURL := buildSiteBCheckURL(siteB)
 	sysURL := strings.TrimRight(a.gatewayBaseURL, "/") + "/api/gateway"
 	getInfoURL := strings.TrimRight(a.gatewayBaseURL, "/") + "/api/gateway/getInfo"
 	accessToken := a.issueSiteBAccessToken(order.ID)
 
 	orderInfo, err := a.buildSiteBOrderInfo(account, order, req, sk, wb)
 	if err != nil {
+		logHop(checkURL, "", "", "组装 hop 订单失败: "+err.Error(), false)
 		return nil, err
 	}
 	orderInfoJSON, err := json.Marshal(orderInfo)
 	if err != nil {
+		logHop(checkURL, "", "", "组装 hop 订单失败: "+err.Error(), false)
 		return nil, err
 	}
 
@@ -81,6 +101,7 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 		},
 	})
 	if err != nil {
+		logHop(checkURL, "", "", "组装 hop 账号信息失败: "+err.Error(), false)
 		return nil, err
 	}
 
@@ -107,17 +128,58 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 	form.Set("sys_url", sysURL)
 	form.Set("pay_process_url", req.ResultURL)
 	form.Set("get_order", base64.StdEncoding.EncodeToString(orderInfoJSON))
+	reqDump := hopFormLogBody(form)
 
 	body, err := postSiteBForm(checkURL, form)
 	if err != nil {
+		logHop(checkURL, reqDump, "", "请求失败: "+err.Error(), false)
 		return nil, err
 	}
 
 	result, err := parseSiteBPayResponse(body)
 	if err != nil {
+		logHop(checkURL, reqDump, string(body), err.Error(), false)
 		return nil, err
 	}
+	logHop(checkURL, reqDump, string(body), "hop 成功", true)
 	return result, nil
+}
+
+func hopFormLogBody(form url.Values) string {
+	out := make(map[string]interface{}, len(form))
+	for key := range form {
+		value := form.Get(key)
+		switch key {
+		case "access_token":
+			out[key] = "***"
+		case "get_order":
+			decoded, err := base64.StdEncoding.DecodeString(value)
+			if err != nil || len(decoded) == 0 {
+				out[key] = value
+				continue
+			}
+			var asJSON json.RawMessage
+			if json.Unmarshal(decoded, &asJSON) == nil {
+				out[key] = asJSON
+			} else {
+				out[key] = string(decoded)
+			}
+		case "AccountInfo":
+			var asJSON json.RawMessage
+			if json.Unmarshal([]byte(value), &asJSON) == nil {
+				out[key] = asJSON
+			} else {
+				out[key] = value
+			}
+		default:
+			out[key] = value
+		}
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return form.Encode()
+	}
+	return string(body)
 }
 
 // siteBUsesSaaSCheck saas B 固定接单 /topwin/check，不走壳包 check.php。

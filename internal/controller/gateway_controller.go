@@ -36,17 +36,22 @@ func (g *GatewayController) Access(c *gin.Context) {
 // Pay A 站发起支付。URL 带 channel 或 group，Body 传 Shopyy 订单参数，Header 传 Api-Token。
 func (g *GatewayController) Pay(c *gin.Context) {
 	payload, err := io.ReadAll(c.Request.Body)
+	target := c.Request.URL.RequestURI()
+	hasAPIToken := strings.TrimSpace(c.GetHeader("Api-Token")) != ""
 	if err != nil {
-		response.ShopyyPayFail(c, "读取请求失败")
+		reason := "读取请求失败"
+		g.app.AppendGatewayPayLog(target, payload, shopyyPayFailJSON(reason), reason, false, hasAPIToken)
+		response.ShopyyPayFail(c, reason)
 		return
 	}
 	req, err := service.NormalizeGatewayPayRequest(payload)
 	if err != nil {
-		if errors.Is(err, service.ErrGatewayParamInvalid) {
-			response.ShopyyPayFail(c, "参数错误")
-			return
+		reason := "参数错误"
+		if !errors.Is(err, service.ErrGatewayParamInvalid) {
+			reason = err.Error()
 		}
-		response.ShopyyPayFail(c, err.Error())
+		g.app.AppendGatewayPayLog(target, payload, shopyyPayFailJSON(reason), err.Error(), false, hasAPIToken)
+		response.ShopyyPayFail(c, reason)
 		return
 	}
 	secretKey := c.GetHeader("Api-Token")
@@ -55,9 +60,19 @@ func (g *GatewayController) Pay(c *gin.Context) {
 		Group:   c.Query("group"),
 	}, secretKey)
 	if err != nil {
+		reason := shopyyPayErrorReason(err)
+		g.app.AppendGatewayPayLog(target, payload, shopyyPayFailJSON(reason), reason, false, hasAPIToken)
 		writeShopyyPayError(c, err)
 		return
 	}
+	g.app.AppendGatewayPayLog(
+		target,
+		payload,
+		shopyyPaySuccessJSON(res.CheckoutURL, res.PayCode, res.PayHTMLType),
+		"建单成功",
+		true,
+		hasAPIToken,
+	)
 	response.ShopyyPaySuccess(c, res.CheckoutURL, res.PayCode, res.PayHTMLType)
 }
 
@@ -130,40 +145,76 @@ func (g *GatewayController) StripeWebhook(c *gin.Context) {
 }
 
 func writeShopyyPayError(c *gin.Context, err error) {
+	response.ShopyyPayFail(c, shopyyPayErrorReason(err))
+}
+
+func shopyyPayErrorReason(err error) string {
 	switch {
 	case errors.Is(err, service.ErrGatewayMerchantInvalid):
-		response.ShopyyPayFail(c, "商户密钥无效")
+		return "商户密钥无效"
 	case errors.Is(err, service.ErrGatewaySiteInvalid):
-		response.ShopyyPayFail(c, "A站未审核或不属于该商户")
+		return "A站未审核或不属于该商户"
 	case errors.Is(err, service.ErrGatewayRouteInvalid):
-		response.ShopyyPayFail(c, "网关路由无效，请检查 channel 或 group 参数")
+		return "网关路由无效，请检查 channel 或 group 参数"
 	case errors.Is(err, service.ErrGatewayChannelDisabled):
-		response.ShopyyPayFail(c, "通道已禁用")
+		return "通道已禁用"
 	case errors.Is(err, service.ErrGatewayAccountUnavailable):
-		response.ShopyyPayFail(c, "暂无可用通道账号")
+		return "暂无可用通道账号"
 	case errors.Is(err, service.ErrGatewayAccountStripeKeyMissing):
-		response.ShopyyPayFail(c, "通道账号未配置 Stripe 私钥")
+		return "通道账号未配置 Stripe 私钥"
 	case errors.Is(err, service.ErrGatewayAccountWebhookSecretMissing):
-		response.ShopyyPayFail(c, "通道账号未配置 Webhook 密钥")
+		return "通道账号未配置 Webhook 密钥"
 	case errors.Is(err, service.ErrGatewayPlatformUnsupported):
-		response.ShopyyPayFail(c, "当前仅支持 Stripe 直连") // 路1遗留文案，现实际为 Stripe 经 B 站中转
+		return "当前仅支持 Stripe 直连" // 路1遗留文案，现实际为 Stripe 经 B 站中转
 	case errors.Is(err, service.ErrGatewayStripeFailed):
-		response.ShopyyPayFail(c, err.Error())
+		return err.Error()
 	case errors.Is(err, service.ErrGatewaySiteBFailed):
-		response.ShopyyPayFail(c, err.Error())
+		return err.Error()
 	case errors.Is(err, service.ErrGatewayAmountIntercepted):
-		response.ShopyyPayFail(c, "金额超过限制，已拦截")
+		return "金额超过限制，已拦截"
 	case errors.Is(err, service.ErrGatewayDailyLimitReached):
-		response.ShopyyPayFail(c, dailyLimitFailMessage(err))
+		return dailyLimitFailMessage(err)
 	case errors.Is(err, service.ErrGatewaySuccessLimitReached):
-		response.ShopyyPayFail(c, successLimitFailMessage(err))
+		return successLimitFailMessage(err)
 	case errors.Is(err, service.ErrGatewayAccessDenied):
-		response.ShopyyPayFail(c, accessDeniedFailMessage(err))
+		return accessDeniedFailMessage(err)
 	case errors.Is(err, service.ErrGatewayBrandWordDenied):
-		response.ShopyyPayFail(c, brandWordFailMessage(err))
+		return brandWordFailMessage(err)
 	default:
-		response.ShopyyPayFail(c, err.Error())
+		return err.Error()
 	}
+}
+
+func shopyyPayFailJSON(reason string) string {
+	if strings.TrimSpace(reason) == "" {
+		reason = "Failed"
+	}
+	b, _ := json.Marshal(response.ShopyyPayBody{
+		ErrorCode: response.ShopyyErrorCodeFail,
+		Reason:    reason,
+	})
+	return string(b)
+}
+
+func shopyyPaySuccessJSON(checkoutURL string, payCode, payHTMLType int64) string {
+	if payCode == 0 {
+		payCode = response.ShopyyDataCodeSuccess
+	}
+	if payHTMLType == 0 {
+		payHTMLType = response.ShopyyPayHTMLType
+	}
+	b, _ := json.Marshal(response.ShopyyPayBody{
+		ErrorCode: response.ShopyyErrorCodeSuccess,
+		Reason:    "Success",
+		Data: &response.ShopyyPayData{
+			Code:        response.ShopyyDataCodeSuccess,
+			PayCode:     payCode,
+			PayHTMLType: payHTMLType,
+			PaySkipURL:  checkoutURL,
+			Version:     response.ShopyyVersion,
+		},
+	})
+	return string(b)
 }
 
 func dailyLimitFailMessage(err error) string {

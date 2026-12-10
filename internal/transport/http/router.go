@@ -41,6 +41,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 	gatewayController := controller.NewGatewayController(app)
 	orderController := controller.NewOrderController(app)
 	orderLogController := controller.NewOrderLogController(app)
+	systemLogController := controller.NewSystemLogController(app)
 	dashboardController := controller.NewDashboardController(app)
 
 	api := r.Group("/api")
@@ -180,6 +181,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 
 			// 订单日志
 			authed.GET("/order-logs", orderLogController.List)
+			authed.GET("/system-logs", systemLogController.List)
 		}
 	}
 

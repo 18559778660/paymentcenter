@@ -44,6 +44,7 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 		&model.ChannelGroup{},
 		&model.ChannelGroupMember{},
 		&model.StripeWordBank{},
+		&model.SystemLog{},
 	); err != nil {
 		return nil, err
 	}
@@ -1743,4 +1744,46 @@ func (s *MySQLStore) ListStripeWordBanks(filter StripeWordBankListFilter) ([]mod
 // DeleteStripeWordBank 删除 Stripe 单词。
 func (s *MySQLStore) DeleteStripeWordBank(id uint) error {
 	return s.db.Delete(&model.StripeWordBank{}, id).Error
+}
+
+// SystemLogListFilter 系统日志筛选。
+type SystemLogListFilter struct {
+	Domain      string
+	Action      string
+	Actions     []string
+	OK          *bool
+	CreatedFrom string
+	CreatedTo   string
+}
+
+func (s *MySQLStore) CreateSystemLog(item *model.SystemLog) error {
+	return s.db.Create(item).Error
+}
+
+func (s *MySQLStore) ListSystemLogs(filter SystemLogListFilter) ([]model.SystemLog, error) {
+	q := s.db.Model(&model.SystemLog{})
+	if filter.Domain != "" {
+		q = q.Where("domain LIKE ?", "%"+filter.Domain+"%")
+	}
+	if filter.Action != "" {
+		q = q.Where("action = ?", filter.Action)
+	} else if len(filter.Actions) > 0 {
+		q = q.Where("action IN ?", filter.Actions)
+	}
+	if filter.OK != nil {
+		q = q.Where("ok = ?", *filter.OK)
+	}
+	if filter.CreatedFrom != "" {
+		q = q.Where("created_at >= ?", filter.CreatedFrom)
+	}
+	if filter.CreatedTo != "" {
+		q = q.Where("created_at <= ?", filter.CreatedTo)
+	}
+	var list []model.SystemLog
+	err := q.Order("id DESC").Limit(300).Find(&list).Error
+	return list, err
+}
+
+func (s *MySQLStore) DeleteSystemLogsBefore(before time.Time) error {
+	return s.db.Where("created_at < ?", before).Delete(&model.SystemLog{}).Error
 }

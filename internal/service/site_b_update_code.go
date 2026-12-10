@@ -104,13 +104,13 @@ func (a *App) updateOneSiteBCode(id uint, operator string) UpdateSiteBCodeResult
 			return result
 		}
 
-		deployMsg, deployOK := a.deploySiteBShell(siteB.Domain, config)
+		deployMsg, deployOK := a.deploySiteBShell(siteB, config, operator)
 		result.Deploy = deployMsg
 		if deployOK && len(usedWords) > 0 {
 			a.bumpStripeWordBankUsage(usedWords, operator)
 		}
 
-		webhookMsg, webhookOK := a.registerSiteBStripeWebhook(siteB, platform, config)
+		webhookMsg, webhookOK := a.registerSiteBStripeWebhook(siteB, platform, config, operator)
 		result.Webhook = webhookMsg
 		result.OK = deployOK && webhookOK
 		result.Message = joinSiteBUpdateMessages(deployMsg, webhookMsg)
@@ -198,7 +198,7 @@ func (a *App) updateOneSiteBSaaSSetup(siteB *model.SiteB, platform *model.Platfo
 		result.Message = err.Error()
 		return result
 	}
-	deployMsg, deployOK := a.deploySiteBSaaSSetup(siteB, config)
+	deployMsg, deployOK := a.deploySiteBSaaSSetup(siteB, config, operator)
 	result.Deploy = deployMsg
 	if deployOK && len(usedWords) > 0 {
 		a.bumpStripeWordBankUsage(usedWords, operator)
@@ -207,7 +207,7 @@ func (a *App) updateOneSiteBSaaSSetup(siteB *model.SiteB, platform *model.Platfo
 		result.Message = deployMsg
 		return result
 	}
-	webhookMsg, webhookOK := a.registerSiteBSaaSWebhook(siteB, platform, config)
+	webhookMsg, webhookOK := a.registerSiteBSaaSWebhook(siteB, platform, config, operator)
 	result.Webhook = webhookMsg
 	result.OK = webhookOK
 	result.Message = joinSiteBUpdateMessages(deployMsg, webhookMsg)
@@ -312,7 +312,7 @@ func saasPublicPath(raw, fallback string) string {
 	return path
 }
 
-func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string) (string, bool) {
+func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string, operator string) (string, bool) {
 	body, err := json.Marshal(config)
 	if err != nil {
 		return "组装配置失败: " + err.Error(), false
@@ -320,6 +320,7 @@ func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string)
 	target := siteBPublicURL(siteB.Domain, "/api/public/topwin-b/setup")
 	respBody, err := postSiteBJSONWithToken(target, siteB.SetupToken, body)
 	if err != nil {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSSetup, target, string(body), "", "配置写入失败: "+err.Error(), false)
 		return "配置写入失败: " + err.Error(), false
 	}
 	var raw struct {
@@ -327,6 +328,7 @@ func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string)
 		Msg  string          `json:"msg"`
 	}
 	if err := json.Unmarshal(respBody, &raw); err != nil {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSSetup, target, string(body), string(respBody), "配置写入返回不是 JSON", false)
 		return "配置写入返回不是 JSON: " + truncateNotifyBody(respBody), false
 	}
 	code, _ := parseFlexibleInt(raw.Code)
@@ -335,18 +337,21 @@ func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string)
 		if msg == "" {
 			msg = truncateNotifyBody(respBody)
 		}
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSSetup, target, string(body), string(respBody), "配置写入失败: "+msg, false)
 		return "配置写入失败: " + msg, false
 	}
 	msg := strings.TrimSpace(raw.Msg)
 	if msg == "" {
 		msg = "B 站路由配置已保存"
 	}
+	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSSetup, target, string(body), string(respBody), msg, true)
 	return msg + "；已发送 " + string(body), true
 }
 
 // registerSiteBSaaSWebhook saas ④ 注册 Stripe 回调，不传 is_fee。
-func (a *App) registerSiteBSaaSWebhook(siteB *model.SiteB, platform *model.Platform, config map[string]string) (string, bool) {
+func (a *App) registerSiteBSaaSWebhook(siteB *model.SiteB, platform *model.Platform, config map[string]string, operator string) (string, bool) {
 	if platform == nil || strings.ToLower(strings.TrimSpace(platform.Code)) != model.PlatformCodeStripe {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSWebhook, "", "", "", "非 Stripe，跳过 webhook", true)
 		return "非 Stripe，跳过 webhook", true
 	}
 	siteBID := siteB.ID
@@ -365,11 +370,13 @@ func (a *App) registerSiteBSaaSWebhook(siteB *model.SiteB, platform *model.Platf
 		enabled = append(enabled, account)
 	}
 	if len(enabled) == 0 {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSWebhook, "", "", "", "未绑定带私钥的通道账号，跳过 webhook", false)
 		return "未绑定带私钥的通道账号，跳过 webhook", true
 	}
 
 	webhookPath := strings.TrimSpace(config["webhook_url"])
 	if webhookPath == "" {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSWebhook, "", "", "", "缺少 webhook_url，无法登记回调", false)
 		return "缺少 webhook_url，无法登记回调", false
 	}
 	callbackURL := siteBPublicURL(siteB.Domain, webhookPath)
@@ -386,7 +393,7 @@ func (a *App) registerSiteBSaaSWebhook(siteB *model.SiteB, platform *model.Platf
 				payCode = ident
 			}
 		}
-		msg, createdOK := a.createSaaSStripeWebhook(&account, siteB.SetupToken, target, payCode, callbackURL)
+		msg, createdOK := a.createSaaSStripeWebhook(siteB, operator, &account, siteB.SetupToken, target, payCode, callbackURL)
 		msgs = append(msgs, fmt.Sprintf("账号%d %s", account.ID, msg))
 		if !createdOK {
 			ok = false
@@ -408,7 +415,7 @@ func stripeSandboxMode(skSecret string) string {
 }
 
 // createSaaSStripeWebhook 调 saas ④ 登记 Stripe webhook，拿回 wb_secret 写进通道账号。
-func (a *App) createSaaSStripeWebhook(account *model.ChannelAccount, setupToken, target, paymentCode, callbackURL string) (string, bool) {
+func (a *App) createSaaSStripeWebhook(siteB *model.SiteB, operator string, account *model.ChannelAccount, setupToken, target, paymentCode, callbackURL string) (string, bool) {
 	sk := strings.TrimSpace(account.PrivateKey)
 	body := map[string]string{
 		"payment_code": paymentCode,
@@ -422,13 +429,17 @@ func (a *App) createSaaSStripeWebhook(account *model.ChannelAccount, setupToken,
 	if err != nil {
 		return "组装 webhook 参数失败", false
 	}
+	finish := func(msg string, ok bool, resp string) (string, bool) {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionSaaSWebhook, target, string(payload), resp, msg, ok)
+		return msg, ok
+	}
 	respBody, err := postSiteBJSONWithToken(target, setupToken, payload)
 	if err != nil {
-		return "请求失败: " + err.Error(), false
+		return finish("请求失败: "+err.Error(), false, "")
 	}
 	var raw siteBWebhookResponse
 	if err := json.Unmarshal(respBody, &raw); err != nil {
-		return "返回不是 JSON: " + truncateNotifyBody(respBody), false
+		return finish("返回不是 JSON: "+truncateNotifyBody(respBody), false, string(respBody))
 	}
 	code, _ := parseFlexibleInt(raw.Code)
 	secret := saasWebhookSecret(raw.Data)
@@ -437,21 +448,21 @@ func (a *App) createSaaSStripeWebhook(account *model.ChannelAccount, setupToken,
 		if strings.HasPrefix(secret, "whsec_") {
 			account.WebSecret = secret
 			if err := a.store.SaveChannelAccount(account); err != nil {
-				return "已创建但保存密钥失败: " + err.Error(), false
+				return finish("已创建但保存密钥失败: "+err.Error(), false, string(respBody))
 			}
-			return "已创建并保存 webhook 密钥", true
+			return finish("已创建并保存 webhook 密钥", true, string(respBody))
 		}
 		if strings.HasPrefix(dataText, "whsec_") {
 			account.WebSecret = dataText
 			if err := a.store.SaveChannelAccount(account); err != nil {
-				return "已创建但保存密钥失败: " + err.Error(), false
+				return finish("已创建但保存密钥失败: "+err.Error(), false, string(respBody))
 			}
-			return "已创建并保存 webhook 密钥", true
+			return finish("已创建并保存 webhook 密钥", true, string(respBody))
 		}
-		return "已创建但未返回 whsec", false
+		return finish("已创建但未返回 whsec", false, string(respBody))
 	}
 	if strings.Contains(dataText, "已经创建过") || strings.Contains(raw.Msg, "已经创建过") {
-		return "Stripe 上已有该回调", true
+		return finish("Stripe 上已有该回调", true, string(respBody))
 	}
 	fail := strings.TrimSpace(raw.Msg)
 	if fail == "" {
@@ -460,7 +471,7 @@ func (a *App) createSaaSStripeWebhook(account *model.ChannelAccount, setupToken,
 	if fail == "" {
 		fail = truncateNotifyBody(respBody)
 	}
-	return "创建失败: " + fail, false
+	return finish("创建失败: "+fail, false, string(respBody))
 }
 
 func saasWebhookSecret(raw json.RawMessage) string {
@@ -523,12 +534,11 @@ func (a *App) bumpStripeWordBankUsage(items []model.StripeWordBank, operator str
 
 // deploySiteBShell POST 整份 config 到 B 站 top.php?mode=1（没有再试 win.php）。
 // 壳包会写入 stripe_deal/config.php 再改名为 config.dir；目标目录已存在则跳过改名。
-func (a *App) deploySiteBShell(domain string, config map[string]string) (string, bool) {
+func (a *App) deploySiteBShell(siteB *model.SiteB, config map[string]string, operator string) (string, bool) {
 	body, err := json.Marshal(config)
 	if err != nil {
 		return "组装配置失败: " + err.Error(), false
 	}
-	// 线上入口可能叫 top.php（win.php 改名），没有再试 win.php。
 	entries := []struct {
 		name string
 		path string
@@ -537,13 +547,18 @@ func (a *App) deploySiteBShell(domain string, config map[string]string) (string,
 		{name: "win.php", path: "/win.php?mode=1"},
 	}
 	lastErr := ""
+	lastTarget := ""
 	for _, entry := range entries {
-		respBody, err := postSiteBJSON(siteBPublicURL(domain, entry.path), body)
+		target := siteBPublicURL(siteB.Domain, entry.path)
+		lastTarget = target
+		respBody, err := postSiteBJSON(target, body)
 		if err != nil {
 			lastErr = err.Error()
+			a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, string(body), "", entry.name+" 请求失败: "+err.Error(), false)
 			continue
 		}
 		msg, ok, reachable := parseWinMode1Response(respBody, config["dir"])
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, string(body), string(respBody), entry.name+"："+msg, ok && reachable)
 		if !reachable {
 			lastErr = msg
 			continue
@@ -553,6 +568,7 @@ func (a *App) deploySiteBShell(domain string, config map[string]string) (string,
 	if lastErr == "" {
 		lastErr = "top.php / win.php 均不可用"
 	}
+	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, lastTarget, string(body), "", "部署请求失败: "+lastErr, false)
 	return "部署请求失败: " + lastErr, false
 }
 
@@ -581,8 +597,9 @@ func parseWinMode1Response(respBody []byte, fallbackDir string) (msg string, ok,
 }
 
 // registerSiteBStripeWebhook 对该 B 站每个已启用且有私钥的通道账号，请求壳包去 Stripe 登记 webhook。
-func (a *App) registerSiteBStripeWebhook(siteB *model.SiteB, platform *model.Platform, config map[string]string) (string, bool) {
+func (a *App) registerSiteBStripeWebhook(siteB *model.SiteB, platform *model.Platform, config map[string]string, operator string) (string, bool) {
 	if platform == nil || strings.ToLower(strings.TrimSpace(platform.Code)) != model.PlatformCodeStripe {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellWebhook, "", "", "", "非 Stripe，跳过 webhook", true)
 		return "非 Stripe，跳过 webhook", true
 	}
 	siteBID := siteB.ID
@@ -601,6 +618,7 @@ func (a *App) registerSiteBStripeWebhook(siteB *model.SiteB, platform *model.Pla
 		enabled = append(enabled, account)
 	}
 	if len(enabled) == 0 {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellWebhook, "", "", "", "未绑定带私钥的通道账号，跳过 webhook", false)
 		return "未绑定带私钥的通道账号，跳过 webhook", true
 	}
 
@@ -621,7 +639,7 @@ func (a *App) registerSiteBStripeWebhook(siteB *model.SiteB, platform *model.Pla
 	ok := true
 	for i := range enabled {
 		account := enabled[i]
-		msg, createdOK := a.createStripeWebhookForAccount(&account, webhookAPI, callbackURL)
+		msg, createdOK := a.createStripeWebhookForAccount(siteB, operator, &account, webhookAPI, callbackURL)
 		msgs = append(msgs, fmt.Sprintf("账号%d %s", account.ID, msg))
 		if !createdOK {
 			ok = false
@@ -632,7 +650,7 @@ func (a *App) registerSiteBStripeWebhook(siteB *model.SiteB, platform *model.Pla
 
 // createStripeWebhookForAccount 用该账号私钥 sk_secret 调 B 站 webhook.php。
 // 新建成功会返回 whsec_ 并写回通道账号；Stripe 上已有相同 callback_url 则不覆盖密钥。
-func (a *App) createStripeWebhookForAccount(account *model.ChannelAccount, webhookAPI, callbackURL string) (string, bool) {
+func (a *App) createStripeWebhookForAccount(siteB *model.SiteB, operator string, account *model.ChannelAccount, webhookAPI, callbackURL string) (string, bool) {
 	payload, err := json.Marshal(map[string]string{
 		"sk_secret":    strings.TrimSpace(account.PrivateKey),
 		"callback_url": callbackURL,
@@ -640,13 +658,17 @@ func (a *App) createStripeWebhookForAccount(account *model.ChannelAccount, webho
 	if err != nil {
 		return "组装 webhook 参数失败", false
 	}
+	finish := func(msg string, ok bool, resp string) (string, bool) {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellWebhook, webhookAPI, string(payload), resp, msg, ok)
+		return msg, ok
+	}
 	respBody, err := postSiteBJSON(webhookAPI, payload)
 	if err != nil {
-		return "请求失败: " + err.Error(), false
+		return finish("请求失败: "+err.Error(), false, "")
 	}
 	var raw siteBWebhookResponse
 	if err := json.Unmarshal(respBody, &raw); err != nil {
-		return "返回不是 JSON: " + truncateNotifyBody(respBody), false
+		return finish("返回不是 JSON: "+truncateNotifyBody(respBody), false, string(respBody))
 	}
 	code, _ := parseFlexibleInt(raw.Code)
 	dataText := rawJSONToTrimmedString(raw.Data)
@@ -655,14 +677,14 @@ func (a *App) createStripeWebhookForAccount(account *model.ChannelAccount, webho
 		if strings.HasPrefix(secret, "whsec_") {
 			account.WebSecret = secret
 			if err := a.store.SaveChannelAccount(account); err != nil {
-				return "已创建但保存密钥失败: " + err.Error(), false
+				return finish("已创建但保存密钥失败: "+err.Error(), false, string(respBody))
 			}
-			return "已创建并保存 webhook 密钥", true
+			return finish("已创建并保存 webhook 密钥", true, string(respBody))
 		}
-		return "已创建但未返回 whsec", false
+		return finish("已创建但未返回 whsec", false, string(respBody))
 	}
 	if strings.Contains(dataText, "已经创建过") {
-		return "Stripe 上已有该回调", true
+		return finish("Stripe 上已有该回调", true, string(respBody))
 	}
 	if dataText == "" {
 		dataText = strings.TrimSpace(raw.Msg)
@@ -670,7 +692,7 @@ func (a *App) createStripeWebhookForAccount(account *model.ChannelAccount, webho
 	if dataText == "" {
 		dataText = truncateNotifyBody(respBody)
 	}
-	return "创建失败: " + dataText, false
+	return finish("创建失败: "+dataText, false, string(respBody))
 }
 
 func postSiteBJSONWithToken(target, setupToken string, payload []byte) ([]byte, error) {

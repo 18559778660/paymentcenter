@@ -135,6 +135,9 @@ type Store interface {
 	FindStripeWordBankByName(name string) (*model.StripeWordBank, error)
 	ListStripeWordBanks(filter store.StripeWordBankListFilter) ([]model.StripeWordBank, error)
 	DeleteStripeWordBank(id uint) error
+	CreateSystemLog(item *model.SystemLog) error
+	ListSystemLogs(filter store.SystemLogListFilter) ([]model.SystemLog, error)
+	DeleteSystemLogsBefore(before time.Time) error
 }
 
 // App 业务层入口。各业务方法拆在同包的 auth.go / menu.go / order.go / seed.go。

@@ -213,6 +213,16 @@
         "authCode": "site:stripeWordBank",
         "type": 1,
         "sort": 3
+      },
+      {
+        "name": "SiteSystemLog",
+        "title": "系统日志",
+        "path": "/site/system-log",
+        "component": "/site/system-log/index",
+        "icon": "lucide:scroll-text",
+        "authCode": "site:systemLog",
+        "type": 1,
+        "sort": 4
       }
     ]
   },
