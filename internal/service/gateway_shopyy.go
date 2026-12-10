@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 
 var ErrGatewayParamInvalid = errors.New("gateway param invalid")
 
-// gatewayPayPayload A 站支付入参（当前为 Shopyy 协议，后续其它 A 站可扩展适配）。
+// gatewayPayPayload A 站支付入参。Shopyy 包在 order 字符串里；saas 订单字段直接在 body 顶层。
 type gatewayPayPayload struct {
 	OrderNumber     string              `json:"orderNumber"`
 	Currency        string              `json:"currency"`
@@ -246,22 +247,45 @@ func rawMessageToInt(raw json.RawMessage) int {
 	return 0
 }
 
-// parseGatewayPayPayload 解析 Shopyy 支付 body：{"order":"{...json...}"}。
+// parseGatewayPayPayload 解析 A 站支付 body。
+// Shopyy：{"order":"{...json 字符串...}"}，order 也可以是对象。
+// saas：没有 order 包装，订单字段直接在根上（查 A 站框架之前先按结构识别）。
 func parseGatewayPayPayload(payload []byte) (gatewayPayPayload, error) {
 	var wrapper struct {
-		Order string `json:"order"`
+		Order json.RawMessage `json:"order"`
 	}
 	if err := json.Unmarshal(payload, &wrapper); err != nil {
 		return gatewayPayPayload{}, err
 	}
-	orderJSON := strings.TrimSpace(wrapper.Order)
-	if orderJSON == "" {
-		return gatewayPayPayload{}, errors.New("missing order")
+	orderJSON := bytes.TrimSpace(wrapper.Order)
+	if len(orderJSON) == 0 || string(orderJSON) == "null" {
+		return parseFlatGatewayPayPayload(payload)
 	}
-
+	if orderJSON[0] == '"' {
+		var asString string
+		if err := json.Unmarshal(orderJSON, &asString); err != nil {
+			return gatewayPayPayload{}, err
+		}
+		asString = strings.TrimSpace(asString)
+		if asString == "" {
+			return gatewayPayPayload{}, errors.New("missing order")
+		}
+		orderJSON = []byte(asString)
+	}
 	var raw gatewayPayPayload
-	if err := json.Unmarshal([]byte(orderJSON), &raw); err != nil {
+	if err := json.Unmarshal(orderJSON, &raw); err != nil {
 		return gatewayPayPayload{}, err
+	}
+	return raw, nil
+}
+
+func parseFlatGatewayPayPayload(payload []byte) (gatewayPayPayload, error) {
+	var raw gatewayPayPayload
+	if err := json.Unmarshal(payload, &raw); err != nil {
+		return gatewayPayPayload{}, err
+	}
+	if strings.TrimSpace(raw.OrderNumber) == "" {
+		return gatewayPayPayload{}, errors.New("missing order")
 	}
 	return raw, nil
 }
