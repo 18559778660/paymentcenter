@@ -38,6 +38,11 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 	if err != nil {
 		return nil, err
 	}
+	if siteBUsesSaaSCheck(siteB) {
+		if ident := channelPayQueryIdent(channel.Name, channel.PayCode); ident != "" {
+			paymentCode = ident
+		}
+	}
 
 	sk, err := requireStripeSecretKey(account)
 	if err != nil {

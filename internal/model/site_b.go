@@ -24,6 +24,7 @@ type SiteB struct {
 	Account        string    `gorm:"column:account;type:varchar(128);not null;default:'';comment:账号" json:"account"`
 	Password       string    `gorm:"column:password;type:varchar(128);not null;default:'';comment:密码" json:"password"`
 	RunDirectory   string    `gorm:"column:run_directory;type:varchar(64);not null;default:'deal';comment:运行目录" json:"run_directory"`
+	SetupToken     string    `gorm:"column:setup_token;type:varchar(255);not null;default:'';comment:saas配置写入凭证" json:"setup_token"`
 	Remark         string    `gorm:"column:remark;type:varchar(512);not null;default:'';comment:备注" json:"remark"`
 	CreatedBy      string    `gorm:"column:created_by;type:varchar(64);not null;default:'';comment:创建人" json:"created_by"`
 	UpdatedBy      string    `gorm:"column:updated_by;type:varchar(64);not null;default:'';comment:更新人" json:"updated_by"`

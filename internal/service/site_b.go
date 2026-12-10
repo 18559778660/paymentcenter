@@ -34,6 +34,7 @@ type SiteBListItem struct {
 	Password       string `json:"password"`
 	LinkAddress    string `json:"linkAddress"`
 	RunDirectory   string `json:"runDirectory"`
+	SetupToken     string `json:"setupToken"`
 	Remark         string `json:"remark"`
 	CreatedBy      string `json:"createdBy"`
 	CreatedAt      string `json:"createdAt"`
@@ -60,13 +61,15 @@ type CreateSiteBRequest struct {
 	Account      string `json:"account"`
 	Password     string `json:"password"`
 	RunDirectory string `json:"runDirectory"`
+	SetupToken   string `json:"setupToken"`
 }
 
 // UpdateSiteBRequest 编辑 B 站 FTP 信息。
 type UpdateSiteBRequest struct {
-	Host     string `json:"host"`
-	Account  string `json:"account"`
-	Password string `json:"password"`
+	Host       string `json:"host"`
+	Account    string `json:"account"`
+	Password   string `json:"password"`
+	SetupToken string `json:"setupToken"`
 }
 
 // SetSiteBStatusRequest 更新 B 站状态。
@@ -162,6 +165,7 @@ func (a *App) CreateSiteB(req CreateSiteBRequest, operator string) (*SiteBListIt
 		Account:        strings.TrimSpace(req.Account),
 		Password:       req.Password,
 		RunDirectory:   runDirectory,
+		SetupToken:     strings.TrimSpace(req.SetupToken),
 		CreatedBy:      operator,
 		UpdatedBy:      operator,
 	}
@@ -227,6 +231,7 @@ func (a *App) UpdateSiteB(id uint, req UpdateSiteBRequest, operator string) (*Si
 	item.Host = strings.TrimSpace(req.Host)
 	item.Account = strings.TrimSpace(req.Account)
 	item.Password = req.Password
+	item.SetupToken = strings.TrimSpace(req.SetupToken)
 	item.UpdatedBy = operator
 	if err := a.store.SaveSiteB(item); err != nil {
 		return nil, err
@@ -314,6 +319,7 @@ func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, plat
 		Password:       item.Password,
 		LinkAddress:    buildSiteBLinkAddress(item.Host, item.Account, item.Password),
 		RunDirectory:   item.RunDirectory,
+		SetupToken:     item.SetupToken,
 		Remark:         item.Remark,
 		CreatedBy:      item.CreatedBy,
 		CreatedAt:      item.CreatedAt.Format("2006-01-02 15:04:05"),

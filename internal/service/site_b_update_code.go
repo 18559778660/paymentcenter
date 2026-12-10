@@ -81,15 +81,14 @@ func (a *App) updateOneSiteBCode(id uint, operator string) UpdateSiteBCodeResult
 		return result
 	}
 	result.Domain = siteB.Domain
-	if siteBUsesSaaSCheck(siteB) {
-		result.Message = "saas B 无需更新代码"
-		return result
-	}
 
 	platform, err := a.getPlatformByID(siteB.PlatformID)
 	if err != nil {
 		result.Message = "通道平台无效"
 		return result
+	}
+	if siteBUsesSaaSCheck(siteB) {
+		return a.updateOneSiteBSaaSSetup(siteB, platform, operator)
 	}
 
 	config, usedWords, err := a.buildSiteBShellConfig(siteB, platform)
@@ -157,6 +156,161 @@ func (a *App) buildSiteBShellConfig(siteB *model.SiteB, platform *model.Platform
 		}
 	}
 	return config, picked, nil
+}
+
+const saasCheckURL = "/topwin/check"
+
+// updateOneSiteBSaaSSetup 更新代码第一步：saas ① 配置写入。④ webhook 暂不接。
+func (a *App) updateOneSiteBSaaSSetup(siteB *model.SiteB, platform *model.Platform, operator string) UpdateSiteBCodeResult {
+	result := UpdateSiteBCodeResult{ID: siteB.ID, Domain: siteB.Domain}
+	if strings.TrimSpace(siteB.SetupToken) == "" {
+		result.Message = "saas B 未填写接入凭证"
+		return result
+	}
+	config, usedWords, err := a.buildSiteBSaaSSetupConfig(siteB, platform)
+	if err != nil {
+		result.Message = err.Error()
+		return result
+	}
+	deployMsg, deployOK := a.deploySiteBSaaSSetup(siteB, config)
+	result.Deploy = deployMsg
+	result.Webhook = "④ 未接，跳过 webhook"
+	result.OK = deployOK
+	result.Message = joinSiteBUpdateMessages(deployMsg, result.Webhook)
+	if deployOK && len(usedWords) > 0 {
+		a.bumpStripeWordBankUsage(usedWords, operator)
+	}
+	return result
+}
+
+// buildSiteBSaaSSetupConfig 组装 saas ① 字段：只发文档内置项，不含壳包写死的账单字段。
+func (a *App) buildSiteBSaaSSetupConfig(siteB *model.SiteB, platform *model.Platform) (map[string]string, []model.StripeWordBank, error) {
+	dir := strings.Trim(strings.TrimSpace(siteB.RunDirectory), "/")
+	if dir == "" {
+		dir = model.SiteBDefaultRunDirectory
+	}
+	used := map[string]struct{}{dir: {}}
+	picked := make([]model.StripeWordBank, 0, 8)
+
+	webhookURL, word, err := a.pickStripeWordBank(model.StripeWordBankConfigWebhook, used, "/webhook")
+	if err != nil {
+		return nil, nil, err
+	}
+	if word != nil {
+		picked = append(picked, *word)
+	}
+
+	callbackKeys := []string{"form_url", "jump_url", "return_url", "cancel_url", "notify_url"}
+	callbackPads := []string{"/form", "/jump", "/return", "/cancel", "/notify"}
+	paymentCode, err := a.saasPaymentCode(siteB, platform)
+	if err != nil {
+		return nil, nil, err
+	}
+	config := map[string]string{
+		"payment_code": paymentCode,
+		"channel":      strings.ToLower(strings.TrimSpace(platform.Code)),
+		"dir":          dir,
+		"invoice":      "invoice",
+		"page":         "page",
+		"check_url":    saasCheckURL,
+		"webhook_url":  saasPublicPath(webhookURL, "/"+dir+"/webhook"),
+	}
+	for i, key := range callbackKeys {
+		value, word, err := a.pickStripeWordBank(model.StripeWordBankConfigCallback, used, callbackPads[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		config[key] = saasPublicPath(value, "/"+dir+callbackPads[i])
+		if word != nil {
+			picked = append(picked, *word)
+		}
+	}
+	return config, picked, nil
+}
+
+func (a *App) saasPaymentCode(siteB *model.SiteB, platform *model.Platform) (string, error) {
+	if fallback := strings.ToLower(strings.TrimSpace(platform.Code)); siteB == nil {
+		return fallback, nil
+	}
+	siteBID := siteB.ID
+	accounts, err := a.store.ListChannelAccounts(store.ChannelAccountListFilter{SiteBID: &siteBID})
+	if err != nil {
+		return "", err
+	}
+	pick := func(enabledOnly bool) string {
+		for i := range accounts {
+			account := accounts[i]
+			if enabledOnly && account.Status != model.ChannelAccountStatusEnabled {
+				continue
+			}
+			channel, err := a.store.GetChannelByID(account.ChannelID)
+			if err != nil || channel == nil {
+				continue
+			}
+			ident := channelPayQueryIdent(channel.Name, channel.PayCode)
+			if ident != "" {
+				return ident
+			}
+		}
+		return ""
+	}
+	if ident := pick(true); ident != "" {
+		return ident, nil
+	}
+	if ident := pick(false); ident != "" {
+		return ident, nil
+	}
+	return strings.ToLower(strings.TrimSpace(platform.Code)), nil
+}
+
+func saasPublicPath(raw, fallback string) string {
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		path = fallback
+	}
+	path = strings.ReplaceAll(path, "\\", "/")
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + strings.TrimPrefix(path, "/")
+	}
+	if strings.Contains(strings.ToLower(path), ".php") {
+		path = fallback
+		if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+	}
+	return path
+}
+
+func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string) (string, bool) {
+	body, err := json.Marshal(config)
+	if err != nil {
+		return "组装配置失败: " + err.Error(), false
+	}
+	target := siteBPublicURL(siteB.Domain, "/api/public/topwin-b/setup")
+	respBody, err := postSiteBJSONWithToken(target, siteB.SetupToken, body)
+	if err != nil {
+		return "配置写入失败: " + err.Error(), false
+	}
+	var raw struct {
+		Code json.RawMessage `json:"code"`
+		Msg  string          `json:"msg"`
+	}
+	if err := json.Unmarshal(respBody, &raw); err != nil {
+		return "配置写入返回不是 JSON: " + truncateNotifyBody(respBody), false
+	}
+	code, _ := parseFlexibleInt(raw.Code)
+	if code != 1 {
+		msg := strings.TrimSpace(raw.Msg)
+		if msg == "" {
+			msg = truncateNotifyBody(respBody)
+		}
+		return "配置写入失败: " + msg, false
+	}
+	msg := strings.TrimSpace(raw.Msg)
+	if msg == "" {
+		msg = "B 站路由配置已保存"
+	}
+	return msg + "；已发送 " + string(body), true
 }
 
 // pickStripeWordBank 从指定配置项（webhook链接 / 回调路径等）里抽一个未用过的词，优先用得少的；没有则用 fallback。
@@ -354,6 +508,29 @@ func (a *App) createStripeWebhookForAccount(account *model.ChannelAccount, webho
 		dataText = truncateNotifyBody(respBody)
 	}
 	return "创建失败: " + dataText, false
+}
+
+func postSiteBJSONWithToken(target, setupToken string, payload []byte) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(string(payload)))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "payment-center")
+	req.Header.Set("X-Topwin-Setup-Token", strings.TrimSpace(setupToken))
+	resp, err := siteBHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateNotifyBody(body))
+	}
+	return body, nil
 }
 
 // postSiteBJSON POST JSON 到 B 站，忽略 TLS 证书校验。
