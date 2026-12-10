@@ -207,6 +207,8 @@ func normalizeSiteAFramework(framework string) (string, error) {
 		return model.SiteAFrameworkWooCommerce, nil
 	case model.SiteAFrameworkShopyy:
 		return model.SiteAFrameworkShopyy, nil
+	case model.SiteAFrameworkSaaS:
+		return model.SiteAFrameworkSaaS, nil
 	default:
 		return "", ErrSiteAFrameworkInvalid
 	}
