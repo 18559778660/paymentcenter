@@ -24,6 +24,7 @@ var (
 	ErrInvalidToken       = errors.New("invalid token")                // token 无效
 	ErrExpiredToken       = errors.New("token expired")                // token 过期
 	ErrUserDisabled       = errors.New("user disabled")                // 账号已禁用
+	ErrLoginLocked        = errors.New("login locked")                 // 登录失败次数过多
 )
 
 // LoginRequest 登录入参，对应前端 POST /auth/login 的 JSON。
@@ -64,15 +65,27 @@ type tokenPayload struct {
 }
 
 // Login 校验账号密码，签发 accessToken，并更新最后登录时间。
-func (a *App) Login(req LoginRequest) (LoginResponse, error) {
-	user, err := a.store.FindUserByUsername(strings.TrimSpace(req.Username))
+func (a *App) Login(req LoginRequest, clientIP string) (LoginResponse, error) {
+	username := strings.TrimSpace(req.Username)
+	if a.loginGuard != nil {
+		if err := a.loginGuard.allow(clientIP, username); err != nil {
+			return LoginResponse{}, err
+		}
+	}
+	user, err := a.store.FindUserByUsername(username)
 	if err != nil {
+		if a.loginGuard != nil {
+			a.loginGuard.fail(clientIP, username)
+		}
 		return LoginResponse{}, ErrInvalidCredentials
 	}
 	if user.Status != model.UserStatusEnabled {
 		return LoginResponse{}, ErrUserDisabled
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		if a.loginGuard != nil {
+			a.loginGuard.fail(clientIP, username)
+		}
 		return LoginResponse{}, ErrInvalidCredentials
 	}
 
@@ -80,6 +93,9 @@ func (a *App) Login(req LoginRequest) (LoginResponse, error) {
 	user.LastLoginAt = &now
 	if err := a.store.SaveUser(user); err != nil {
 		return LoginResponse{}, err
+	}
+	if a.loginGuard != nil {
+		a.loginGuard.succeed(clientIP, username)
 	}
 
 	token, _, err := a.issueToken(user)

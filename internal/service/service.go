@@ -143,6 +143,7 @@ type App struct {
 	authSecret     string
 	tokenTTL       time.Duration
 	gatewayBaseURL string
+	loginGuard     *loginRateLimiter
 }
 
 // NewApp 创建业务层。store 一般传入 *store.MySQLStore。
@@ -152,5 +153,6 @@ func NewApp(st Store, authSecret string, tokenTTL time.Duration, gatewayBaseURL 
 		authSecret:     authSecret,
 		tokenTTL:       tokenTTL,
 		gatewayBaseURL: strings.TrimRight(gatewayBaseURL, "/"),
+		loginGuard:     newLoginRateLimiter(),
 	}
 }

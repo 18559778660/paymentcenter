@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -27,8 +28,12 @@ func (a *AuthController) Login(c *gin.Context) {
 		response.Fail(c, "用户名和密码不能为空")
 		return
 	}
-	res, err := a.app.Login(req)
+	res, err := a.app.Login(req, requestClientIP(c))
 	if err != nil {
+		if errors.Is(err, service.ErrLoginLocked) {
+			response.Fail(c, "登录失败次数过多，请15分钟后再试")
+			return
+		}
 		if errors.Is(err, service.ErrInvalidCredentials) {
 			response.Fail(c, "用户名或密码错误")
 			return
@@ -91,4 +96,14 @@ func (a *AuthController) Menus(c *gin.Context) {
 		return
 	}
 	response.Success(c, menus)
+}
+
+func requestClientIP(c *gin.Context) string {
+	if ip := strings.TrimSpace(c.GetHeader("CF-Connecting-IP")); ip != "" {
+		return ip
+	}
+	if ip := strings.TrimSpace(c.GetHeader("X-Real-IP")); ip != "" {
+		return ip
+	}
+	return c.ClientIP()
 }

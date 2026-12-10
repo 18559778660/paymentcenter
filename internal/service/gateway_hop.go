@@ -30,6 +30,9 @@ func (a *App) hopStripePayToSiteB(platform *model.Platform, channel *model.Chann
 	if !siteB.Status {
 		return nil, fmt.Errorf("B站已停用")
 	}
+	if !isSafeSiteBHost(siteB.Domain) {
+		return nil, fmt.Errorf("B站域名无效")
+	}
 	if strings.TrimSpace(a.gatewayBaseURL) == "" {
 		return nil, fmt.Errorf("未配置 GATEWAY_BASE_URL，无法把回调地址传给 B 站")
 	}

@@ -152,7 +152,7 @@ func writeSiteBError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrSiteBDomainExists):
 		response.Fail(c, "域名已存在")
 	case errors.Is(err, service.ErrSiteBDomainInvalid):
-		response.Fail(c, "请输入有效域名")
+		response.Fail(c, "请填写域名，不要带路径或参数")
 	case errors.Is(err, service.ErrSiteBPlatformInvalid):
 		response.Fail(c, "请选择有效通道平台")
 	case errors.Is(err, service.ErrSiteBFrameworkInvalid):

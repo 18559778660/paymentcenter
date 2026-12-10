@@ -81,6 +81,14 @@ func (a *App) updateOneSiteBCode(id uint, operator string) UpdateSiteBCodeResult
 		return result
 	}
 	result.Domain = siteB.Domain
+	if !isSafeSiteBHost(siteB.Domain) {
+		result.Message = "B站域名无效，拒绝请求外部地址"
+		return result
+	}
+	if siteBCodeAlreadyUpdated(siteB) {
+		result.Message = "已更新过代码，不允许重复操作"
+		return result
+	}
 
 	platform, err := a.getPlatformByID(siteB.PlatformID)
 	if err != nil {
@@ -88,26 +96,44 @@ func (a *App) updateOneSiteBCode(id uint, operator string) UpdateSiteBCodeResult
 		return result
 	}
 	if siteBUsesSaaSCheck(siteB) {
-		return a.updateOneSiteBSaaSSetup(siteB, platform, operator)
-	}
+		result = a.updateOneSiteBSaaSSetup(siteB, platform, operator)
+	} else {
+		config, usedWords, err := a.buildSiteBShellConfig(siteB, platform)
+		if err != nil {
+			result.Message = err.Error()
+			return result
+		}
 
-	config, usedWords, err := a.buildSiteBShellConfig(siteB, platform)
-	if err != nil {
-		result.Message = err.Error()
-		return result
-	}
+		deployMsg, deployOK := a.deploySiteBShell(siteB.Domain, config)
+		result.Deploy = deployMsg
+		if deployOK && len(usedWords) > 0 {
+			a.bumpStripeWordBankUsage(usedWords, operator)
+		}
 
-	deployMsg, deployOK := a.deploySiteBShell(siteB.Domain, config)
-	result.Deploy = deployMsg
-	if deployOK && len(usedWords) > 0 {
-		a.bumpStripeWordBankUsage(usedWords, operator)
+		webhookMsg, webhookOK := a.registerSiteBStripeWebhook(siteB, platform, config)
+		result.Webhook = webhookMsg
+		result.OK = deployOK && webhookOK
+		result.Message = joinSiteBUpdateMessages(deployMsg, webhookMsg)
 	}
-
-	webhookMsg, webhookOK := a.registerSiteBStripeWebhook(siteB, platform, config)
-	result.Webhook = webhookMsg
-	result.OK = deployOK && webhookOK
-	result.Message = joinSiteBUpdateMessages(deployMsg, webhookMsg)
+	if result.OK {
+		if err := a.markSiteBCodeUpdated(siteB, operator); err != nil {
+			result.OK = false
+			result.Message = joinSiteBUpdateMessages(result.Message, "记录已更新状态失败: "+err.Error())
+		}
+	}
 	return result
+}
+
+func siteBCodeAlreadyUpdated(siteB *model.SiteB) bool {
+	return siteB != nil && siteB.CodeUpdatedAt != nil && !siteB.CodeUpdatedAt.IsZero()
+}
+
+func (a *App) markSiteBCodeUpdated(siteB *model.SiteB, operator string) error {
+	now := time.Now()
+	siteB.CodeUpdatedAt = &now
+	siteB.CodeUpdatedBy = operator
+	siteB.UpdatedBy = operator
+	return a.store.SaveSiteB(siteB)
 }
 
 // buildSiteBShellConfig 组装 POST 给 mode=1 的 config.php 字段。
@@ -160,7 +186,7 @@ func (a *App) buildSiteBShellConfig(siteB *model.SiteB, platform *model.Platform
 
 const saasCheckURL = "/topwin/check"
 
-// updateOneSiteBSaaSSetup 更新代码第一步：saas ① 配置写入。④ webhook 暂不接。
+// updateOneSiteBSaaSSetup saas「更新代码」：先 ① 写配置，再 ④ 登记 Stripe 回调（不查手续费）。
 func (a *App) updateOneSiteBSaaSSetup(siteB *model.SiteB, platform *model.Platform, operator string) UpdateSiteBCodeResult {
 	result := UpdateSiteBCodeResult{ID: siteB.ID, Domain: siteB.Domain}
 	if strings.TrimSpace(siteB.SetupToken) == "" {
@@ -174,12 +200,17 @@ func (a *App) updateOneSiteBSaaSSetup(siteB *model.SiteB, platform *model.Platfo
 	}
 	deployMsg, deployOK := a.deploySiteBSaaSSetup(siteB, config)
 	result.Deploy = deployMsg
-	result.Webhook = "④ 未接，跳过 webhook"
-	result.OK = deployOK
-	result.Message = joinSiteBUpdateMessages(deployMsg, result.Webhook)
 	if deployOK && len(usedWords) > 0 {
 		a.bumpStripeWordBankUsage(usedWords, operator)
 	}
+	if !deployOK {
+		result.Message = deployMsg
+		return result
+	}
+	webhookMsg, webhookOK := a.registerSiteBSaaSWebhook(siteB, platform, config)
+	result.Webhook = webhookMsg
+	result.OK = webhookOK
+	result.Message = joinSiteBUpdateMessages(deployMsg, webhookMsg)
 	return result
 }
 
@@ -311,6 +342,138 @@ func (a *App) deploySiteBSaaSSetup(siteB *model.SiteB, config map[string]string)
 		msg = "B 站路由配置已保存"
 	}
 	return msg + "；已发送 " + string(body), true
+}
+
+// registerSiteBSaaSWebhook saas ④ 注册 Stripe 回调，不传 is_fee。
+func (a *App) registerSiteBSaaSWebhook(siteB *model.SiteB, platform *model.Platform, config map[string]string) (string, bool) {
+	if platform == nil || strings.ToLower(strings.TrimSpace(platform.Code)) != model.PlatformCodeStripe {
+		return "非 Stripe，跳过 webhook", true
+	}
+	siteBID := siteB.ID
+	accounts, err := a.store.ListChannelAccounts(store.ChannelAccountListFilter{SiteBID: &siteBID})
+	if err != nil {
+		return "查询通道账号失败: " + err.Error(), false
+	}
+	enabled := make([]model.ChannelAccount, 0, len(accounts))
+	for _, account := range accounts {
+		if account.Status != model.ChannelAccountStatusEnabled {
+			continue
+		}
+		if strings.TrimSpace(account.PrivateKey) == "" {
+			continue
+		}
+		enabled = append(enabled, account)
+	}
+	if len(enabled) == 0 {
+		return "未绑定带私钥的通道账号，跳过 webhook", true
+	}
+
+	webhookPath := strings.TrimSpace(config["webhook_url"])
+	if webhookPath == "" {
+		return "缺少 webhook_url，无法登记回调", false
+	}
+	callbackURL := siteBPublicURL(siteB.Domain, webhookPath)
+	defaultPayCode := strings.TrimSpace(config["payment_code"])
+	target := siteBPublicURL(siteB.Domain, "/api/public/topwin-b/webhook")
+
+	msgs := make([]string, 0, len(enabled))
+	ok := true
+	for i := range enabled {
+		account := enabled[i]
+		payCode := defaultPayCode
+		if channel, err := a.store.GetChannelByID(account.ChannelID); err == nil && channel != nil {
+			if ident := channelPayQueryIdent(channel.Name, channel.PayCode); ident != "" {
+				payCode = ident
+			}
+		}
+		msg, createdOK := a.createSaaSStripeWebhook(&account, siteB.SetupToken, target, payCode, callbackURL)
+		msgs = append(msgs, fmt.Sprintf("账号%d %s", account.ID, msg))
+		if !createdOK {
+			ok = false
+		}
+	}
+	return strings.Join(msgs, "；"), ok
+}
+
+func stripeSandboxMode(skSecret string) string {
+	key := strings.TrimSpace(skSecret)
+	switch {
+	case strings.HasPrefix(key, "sk_test_"):
+		return "test"
+	case strings.HasPrefix(key, "sk_live_"):
+		return "live"
+	default:
+		return ""
+	}
+}
+
+// createSaaSStripeWebhook 调 saas ④ 登记 Stripe webhook，拿回 wb_secret 写进通道账号。
+func (a *App) createSaaSStripeWebhook(account *model.ChannelAccount, setupToken, target, paymentCode, callbackURL string) (string, bool) {
+	sk := strings.TrimSpace(account.PrivateKey)
+	body := map[string]string{
+		"payment_code": paymentCode,
+		"sk_secret":    sk,
+		"callback_url": callbackURL,
+	}
+	if mode := stripeSandboxMode(sk); mode != "" {
+		body["is_sandbox"] = mode
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return "组装 webhook 参数失败", false
+	}
+	respBody, err := postSiteBJSONWithToken(target, setupToken, payload)
+	if err != nil {
+		return "请求失败: " + err.Error(), false
+	}
+	var raw siteBWebhookResponse
+	if err := json.Unmarshal(respBody, &raw); err != nil {
+		return "返回不是 JSON: " + truncateNotifyBody(respBody), false
+	}
+	code, _ := parseFlexibleInt(raw.Code)
+	secret := saasWebhookSecret(raw.Data)
+	dataText := rawJSONToTrimmedString(raw.Data)
+	if code == 1 {
+		if strings.HasPrefix(secret, "whsec_") {
+			account.WebSecret = secret
+			if err := a.store.SaveChannelAccount(account); err != nil {
+				return "已创建但保存密钥失败: " + err.Error(), false
+			}
+			return "已创建并保存 webhook 密钥", true
+		}
+		if strings.HasPrefix(dataText, "whsec_") {
+			account.WebSecret = dataText
+			if err := a.store.SaveChannelAccount(account); err != nil {
+				return "已创建但保存密钥失败: " + err.Error(), false
+			}
+			return "已创建并保存 webhook 密钥", true
+		}
+		return "已创建但未返回 whsec", false
+	}
+	if strings.Contains(dataText, "已经创建过") || strings.Contains(raw.Msg, "已经创建过") {
+		return "Stripe 上已有该回调", true
+	}
+	fail := strings.TrimSpace(raw.Msg)
+	if fail == "" {
+		fail = dataText
+	}
+	if fail == "" {
+		fail = truncateNotifyBody(respBody)
+	}
+	return "创建失败: " + fail, false
+}
+
+func saasWebhookSecret(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var obj struct {
+		WBSecret string `json:"wb_secret"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		return strings.TrimSpace(obj.WBSecret)
+	}
+	return ""
 }
 
 // pickStripeWordBank 从指定配置项（webhook链接 / 回调路径等）里抽一个未用过的词，优先用得少的；没有则用 fallback。

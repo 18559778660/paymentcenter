@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 	"math/rand"
+	"net"
+	"regexp"
 	"strings"
 
 	"paymentcenter/internal/model"
@@ -35,6 +37,9 @@ type SiteBListItem struct {
 	LinkAddress    string `json:"linkAddress"`
 	RunDirectory   string `json:"runDirectory"`
 	SetupToken     string `json:"setupToken"`
+	CodeUpdated    bool   `json:"codeUpdated"`
+	CodeUpdatedAt  string `json:"codeUpdatedAt"`
+	CodeUpdatedBy  string `json:"codeUpdatedBy"`
 	Remark         string `json:"remark"`
 	CreatedBy      string `json:"createdBy"`
 	CreatedAt      string `json:"createdAt"`
@@ -303,6 +308,10 @@ func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, plat
 		platformName = platform.Name
 	}
 	channelEnabled := platformStatus[item.PlatformID]
+	codeUpdatedAt := ""
+	if item.CodeUpdatedAt != nil && !item.CodeUpdatedAt.IsZero() {
+		codeUpdatedAt = item.CodeUpdatedAt.Format("2006-01-02 15:04:05")
+	}
 	return SiteBListItem{
 		ID:             item.ID,
 		Domain:         item.Domain,
@@ -320,6 +329,9 @@ func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, plat
 		LinkAddress:    buildSiteBLinkAddress(item.Host, item.Account, item.Password),
 		RunDirectory:   item.RunDirectory,
 		SetupToken:     item.SetupToken,
+		CodeUpdated:    codeUpdatedAt != "",
+		CodeUpdatedAt:  codeUpdatedAt,
+		CodeUpdatedBy:  item.CodeUpdatedBy,
 		Remark:         item.Remark,
 		CreatedBy:      item.CreatedBy,
 		CreatedAt:      item.CreatedAt.Format("2006-01-02 15:04:05"),
@@ -353,18 +365,34 @@ func formatSiteBLinkHost(host string) string {
 	return "https://" + host
 }
 
+var siteBDomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
 func normalizeSiteBDomain(domain string) (string, error) {
 	domain = strings.TrimSpace(strings.ToLower(domain))
 	domain = strings.TrimPrefix(domain, "https://")
 	domain = strings.TrimPrefix(domain, "http://")
 	domain = strings.TrimSuffix(domain, "/")
-	if domain == "" {
-		return "", ErrSiteBDomainInvalid
-	}
-	if len(domain) > 191 {
+	if !isSafeSiteBHost(domain) {
 		return "", ErrSiteBDomainInvalid
 	}
 	return domain, nil
+}
+
+func isSafeSiteBHost(domain string) bool {
+	domain = strings.TrimSpace(strings.ToLower(domain))
+	domain = strings.TrimPrefix(domain, "https://")
+	domain = strings.TrimPrefix(domain, "http://")
+	domain = strings.TrimSuffix(domain, "/")
+	if domain == "" || len(domain) > 191 {
+		return false
+	}
+	if strings.ContainsAny(domain, "/?#@: ") {
+		return false
+	}
+	if net.ParseIP(domain) != nil {
+		return false
+	}
+	return siteBDomainPattern.MatchString(domain)
 }
 
 func normalizeSiteBFramework(framework string) (string, error) {
