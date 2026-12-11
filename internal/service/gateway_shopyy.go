@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"mime"
+	"mime/multipart"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -93,13 +97,14 @@ var stripeThreeDecimalCurrencies = map[string]struct{}{
 }
 
 // NormalizeGatewayPayRequest 解析 A 站入参并映射为内部订单字段。
-func NormalizeGatewayPayRequest(payload []byte) (GatewayPayRequest, error) {
+// 支持 JSON、saas 扁平 JSON、以及 multipart/form-data 或 x-www-form-urlencoded。
+func NormalizeGatewayPayRequest(payload []byte, contentType string) (GatewayPayRequest, error) {
 	if len(payload) == 0 {
 		return GatewayPayRequest{}, fmt.Errorf("%w: empty body", ErrGatewayParamInvalid)
 	}
-	raw, err := parseGatewayPayPayload(payload)
+	raw, err := parseGatewayPayPayload(DecodeGatewayPayBody(contentType, payload))
 	if err != nil {
-		return GatewayPayRequest{}, fmt.Errorf("%w: invalid json", ErrGatewayParamInvalid)
+		return GatewayPayRequest{}, fmt.Errorf("%w: %v", ErrGatewayParamInvalid, err)
 	}
 
 	req := GatewayPayRequest{
@@ -288,6 +293,133 @@ func parseFlatGatewayPayPayload(payload []byte) (gatewayPayPayload, error) {
 		return gatewayPayPayload{}, errors.New("missing order")
 	}
 	return raw, nil
+}
+
+// DecodeGatewayPayBody 把表单体转成 JSON；已经是 JSON 则原样返回。
+func DecodeGatewayPayBody(contentType string, payload []byte) []byte {
+	fields, ok := parseGatewayFormFields(contentType, payload)
+	if !ok && looksLikeMultipart(payload) {
+		fields, ok = parseGatewayFormFields("", payload)
+	}
+	if !ok {
+		return payload
+	}
+	encoded := gatewayFormFieldsJSON(fields)
+	if len(encoded) == 0 {
+		return payload
+	}
+	return encoded
+}
+
+// FormatGatewayPayBodyForLog 把建单请求整理成可读 JSON，方便后台对照字段。
+func FormatGatewayPayBodyForLog(contentType string, payload []byte) string {
+	decoded := bytes.TrimSpace(DecodeGatewayPayBody(contentType, payload))
+	if len(decoded) == 0 {
+		return ""
+	}
+	var pretty bytes.Buffer
+	if json.Indent(&pretty, decoded, "", "  ") == nil {
+		return pretty.String()
+	}
+	return string(decoded)
+}
+
+func parseGatewayFormFields(contentType string, payload []byte) (map[string]string, bool) {
+	mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(contentType))
+	if err != nil || mediaType == "" {
+		if looksLikeMultipart(payload) {
+			mediaType = "multipart/form-data"
+			params = map[string]string{"boundary": peekMultipartBoundary(payload)}
+		} else {
+			return nil, false
+		}
+	}
+	if strings.HasPrefix(mediaType, "multipart/") {
+		boundary := strings.TrimSpace(params["boundary"])
+		if boundary == "" {
+			boundary = peekMultipartBoundary(payload)
+		}
+		if boundary == "" {
+			return nil, false
+		}
+		reader := multipart.NewReader(bytes.NewReader(payload), boundary)
+		out := make(map[string]string)
+		for {
+			part, err := reader.NextPart()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, false
+			}
+			name := strings.TrimSpace(part.FormName())
+			body, readErr := io.ReadAll(part)
+			_ = part.Close()
+			if name == "" {
+				continue
+			}
+			if readErr != nil {
+				return nil, false
+			}
+			out[name] = strings.TrimSpace(string(body))
+		}
+		return out, len(out) > 0
+	}
+	if mediaType == "application/x-www-form-urlencoded" {
+		values, err := url.ParseQuery(string(payload))
+		if err != nil {
+			return nil, false
+		}
+		out := make(map[string]string, len(values))
+		for key, vs := range values {
+			if len(vs) == 0 {
+				continue
+			}
+			out[key] = strings.TrimSpace(vs[0])
+		}
+		return out, len(out) > 0
+	}
+	return nil, false
+}
+
+func looksLikeMultipart(payload []byte) bool {
+	trimmed := bytes.TrimSpace(payload)
+	return bytes.HasPrefix(trimmed, []byte("--")) && bytes.Contains(trimmed, []byte("Content-Disposition: form-data"))
+}
+
+func peekMultipartBoundary(payload []byte) string {
+	trimmed := bytes.TrimSpace(payload)
+	if !bytes.HasPrefix(trimmed, []byte("--")) {
+		return ""
+	}
+	line, _, _ := bytes.Cut(trimmed, []byte("\n"))
+	line = bytes.TrimSpace(bytes.TrimPrefix(line, []byte("--")))
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	return string(bytes.TrimSpace(line))
+}
+
+func gatewayFormFieldsJSON(fields map[string]string) []byte {
+	if len(fields) == 0 {
+		return nil
+	}
+	out := make(map[string]interface{}, len(fields))
+	for key, value := range fields {
+		trimmed := strings.TrimSpace(value)
+		if trimmed != "" && ((strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}")) ||
+			(strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]"))) {
+			var raw json.RawMessage
+			if json.Unmarshal([]byte(trimmed), &raw) == nil {
+				out[key] = raw
+				continue
+			}
+		}
+		out[key] = value
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil
+	}
+	return body
 }
 
 // majorAmountToStripeMinor A 站主货币单位转 Stripe 最小单位。

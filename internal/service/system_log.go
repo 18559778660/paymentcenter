@@ -2,7 +2,9 @@ package service
 
 import (
 	"encoding/json"
+	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,7 +13,7 @@ import (
 	"paymentcenter/internal/store"
 )
 
-const systemLogBodyMaxRunes = 4000
+const systemLogBodyMaxRunes = 16000
 
 var (
 	redactLiveKey    = regexp.MustCompile(`sk_live_[A-Za-z0-9]+`)
@@ -97,8 +99,12 @@ func (a *App) appendSiteBHTTPLog(siteB *model.SiteB, operator, action, target, r
 }
 
 // AppendGatewayPayLog 记录 A 站 POST /api/gateway/pay 的原始请求和返回。
-func (a *App) AppendGatewayPayLog(target string, payload []byte, respBody, message string, ok, hasAPIToken bool) {
-	domain, orderNo := peekGatewayPayMeta(payload)
+func (a *App) AppendGatewayPayLog(target string, payload []byte, contentType string, headers http.Header, respBody, message string, ok, hasAPIToken bool) {
+	readable := FormatGatewayPayBodyForLog(contentType, payload)
+	domain, orderNo := peekGatewayPayMeta([]byte(readable))
+	if domain == "" && orderNo == "" {
+		domain, orderNo = peekGatewayPayMeta(payload)
+	}
 	msg := strings.TrimSpace(message)
 	if orderNo != "" {
 		if msg == "" {
@@ -119,11 +125,57 @@ func (a *App) AppendGatewayPayLog(target string, payload []byte, respBody, messa
 		OK:        ok,
 		Domain:    domain,
 		Target:    target,
-		Request:   string(payload),
+		Request:   joinGatewayPayLogRequest(headers, readable),
 		Response:  respBody,
 		Message:   msg,
 		CreatedBy: "gateway",
 	})
+}
+
+func joinGatewayPayLogRequest(headers http.Header, body string) string {
+	head := formatRequestHeadersForLog(headers)
+	body = strings.TrimSpace(body)
+	switch {
+	case head != "" && body != "":
+		return "headers:\n" + head + "\n\nbody:\n" + body
+	case head != "":
+		return "headers:\n" + head
+	default:
+		return body
+	}
+}
+
+func formatRequestHeadersForLog(headers http.Header) string {
+	if len(headers) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(headers))
+	for key := range headers {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		value := strings.Join(headers.Values(key), ", ")
+		if isSecretRequestHeader(key) {
+			if strings.TrimSpace(value) == "" {
+				value = ""
+			} else {
+				value = "***"
+			}
+		}
+		lines = append(lines, key+": "+value)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func isSecretRequestHeader(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "api-token", "authorization", "cookie", "x-topwin-setup-token":
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *App) appendSystemLog(item *model.SystemLog) {

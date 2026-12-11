@@ -37,20 +37,21 @@ func (g *GatewayController) Access(c *gin.Context) {
 func (g *GatewayController) Pay(c *gin.Context) {
 	payload, err := io.ReadAll(c.Request.Body)
 	target := c.Request.URL.RequestURI()
+	contentType := c.GetHeader("Content-Type")
 	hasAPIToken := strings.TrimSpace(c.GetHeader("Api-Token")) != ""
 	if err != nil {
 		reason := "读取请求失败"
-		g.app.AppendGatewayPayLog(target, payload, shopyyPayFailJSON(reason), reason, false, hasAPIToken)
+		g.app.AppendGatewayPayLog(target, payload, contentType, c.Request.Header, shopyyPayFailJSON(reason), reason, false, hasAPIToken)
 		response.ShopyyPayFail(c, reason)
 		return
 	}
-	req, err := service.NormalizeGatewayPayRequest(payload)
+	req, err := service.NormalizeGatewayPayRequest(payload, contentType)
 	if err != nil {
 		reason := "参数错误"
 		if !errors.Is(err, service.ErrGatewayParamInvalid) {
 			reason = err.Error()
 		}
-		g.app.AppendGatewayPayLog(target, payload, shopyyPayFailJSON(reason), err.Error(), false, hasAPIToken)
+		g.app.AppendGatewayPayLog(target, payload, contentType, c.Request.Header, shopyyPayFailJSON(reason), err.Error(), false, hasAPIToken)
 		response.ShopyyPayFail(c, reason)
 		return
 	}
@@ -61,13 +62,15 @@ func (g *GatewayController) Pay(c *gin.Context) {
 	}, secretKey)
 	if err != nil {
 		reason := shopyyPayErrorReason(err)
-		g.app.AppendGatewayPayLog(target, payload, shopyyPayFailJSON(reason), reason, false, hasAPIToken)
+		g.app.AppendGatewayPayLog(target, payload, contentType, c.Request.Header, shopyyPayFailJSON(reason), reason, false, hasAPIToken)
 		writeShopyyPayError(c, err)
 		return
 	}
 	g.app.AppendGatewayPayLog(
 		target,
 		payload,
+		contentType,
+		c.Request.Header,
 		shopyyPaySuccessJSON(res.CheckoutURL, res.PayCode, res.PayHTMLType),
 		"建单成功",
 		true,
