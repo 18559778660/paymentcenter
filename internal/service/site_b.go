@@ -116,7 +116,7 @@ func (a *App) ListSiteBs(q SiteBListQuery) ([]SiteBListItem, error) {
 	}
 	out := make([]SiteBListItem, 0, len(list))
 	for _, item := range list {
-		out = append(out, toSiteBListItem(item, platformMap, platformStatus))
+		out = append(out, a.toSiteBListItem(item, platformMap, platformStatus))
 	}
 	return out, nil
 }
@@ -296,11 +296,11 @@ func (a *App) getSiteBItem(id uint) (*SiteBListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := toSiteBListItem(*item, platformMap, platformStatus)
+	out := a.toSiteBListItem(*item, platformMap, platformStatus)
 	return &out, nil
 }
 
-func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, platformStatus map[uint]bool) SiteBListItem {
+func (a *App) toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, platformStatus map[uint]bool) SiteBListItem {
 	platformCode := ""
 	platformName := ""
 	if platform, ok := platformMap[item.PlatformID]; ok {
@@ -312,7 +312,7 @@ func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, plat
 	if item.CodeUpdatedAt != nil && !item.CodeUpdatedAt.IsZero() {
 		codeUpdatedAt = item.CodeUpdatedAt.Format("2006-01-02 15:04:05")
 	}
-	return SiteBListItem{
+	out := SiteBListItem{
 		ID:             item.ID,
 		Domain:         item.Domain,
 		Channel:        platformCode,
@@ -329,7 +329,7 @@ func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, plat
 		LinkAddress:    buildSiteBLinkAddress(item.Host, item.Account, item.Password),
 		RunDirectory:   item.RunDirectory,
 		SetupToken:     item.SetupToken,
-		CodeUpdated:    codeUpdatedAt != "",
+		CodeUpdated:    a.siteBListCodeUpdated(item, codeUpdatedAt != ""),
 		CodeUpdatedAt:  codeUpdatedAt,
 		CodeUpdatedBy:  item.CodeUpdatedBy,
 		Remark:         item.Remark,
@@ -338,6 +338,21 @@ func toSiteBListItem(item model.SiteB, platformMap map[uint]model.Platform, plat
 		UpdatedBy:      item.UpdatedBy,
 		UpdatedAt:      item.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}
+	if siteBUsesSaaSCheck(&item) && !out.CodeUpdated {
+		out.CodeUpdatedAt = ""
+		out.CodeUpdatedBy = ""
+	}
+	return out
+}
+
+func (a *App) siteBListCodeUpdated(item model.SiteB, stamped bool) bool {
+	if !stamped {
+		return false
+	}
+	if siteBUsesSaaSCheck(&item) {
+		return a.saasSiteBWebhookReady(item.ID)
+	}
+	return true
 }
 
 func buildSiteBLinkAddress(host, account, password string) string {
