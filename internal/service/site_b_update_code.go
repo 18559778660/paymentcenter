@@ -144,7 +144,7 @@ func siteBCodeAlreadyUpdated(siteB *model.SiteB) bool {
 	return siteB != nil && siteB.CodeUpdatedAt != nil && !siteB.CodeUpdatedAt.IsZero()
 }
 
-// siteBCodeLocked 壳包：更新成功即锁。saas：配置可覆盖，仅 Stripe webhook 真正创建成功才锁。
+// siteBCodeLocked 壳包：更新成功即锁。saas：打过标且绑定账号上已有 whsec_ 即锁（与账号启停无关）。
 func (a *App) siteBCodeLocked(siteB *model.SiteB) bool {
 	if !siteBCodeAlreadyUpdated(siteB) {
 		return false
@@ -155,15 +155,13 @@ func (a *App) siteBCodeLocked(siteB *model.SiteB) bool {
 	return true
 }
 
+// saasSiteBWebhookReady 该 B 是否已有 Stripe webhook 密钥。不看账号启停，避免关账号后显示未更新、锁被打开。
 func (a *App) saasSiteBWebhookReady(siteBID uint) bool {
 	accounts, err := a.store.ListChannelAccounts(store.ChannelAccountListFilter{SiteBID: &siteBID})
 	if err != nil {
 		return false
 	}
 	for _, account := range accounts {
-		if account.Status != model.ChannelAccountStatusEnabled {
-			continue
-		}
 		if strings.HasPrefix(strings.TrimSpace(account.WebSecret), "whsec_") {
 			return true
 		}
