@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -104,16 +105,31 @@ func (a *App) updateOneSiteBCode(id uint, operator string) UpdateSiteBCodeResult
 			return result
 		}
 
-		deployMsg, deployOK := a.deploySiteBShell(siteB, config, operator)
+		deployMsg, deployOutcome := a.deploySiteBShell(siteB, config, operator)
 		result.Deploy = deployMsg
-		if deployOK && len(usedWords) > 0 {
-			a.bumpStripeWordBankUsage(usedWords, operator)
+		switch deployOutcome {
+		case shellDeployFailed:
+			result.Message = deployMsg
+			return result
+		case shellDeployOK:
+			if len(usedWords) > 0 {
+				a.bumpStripeWordBankUsage(usedWords, operator)
+			}
+		case shellDeployAlreadyExists:
+			// 目录已改过名：不再写新 config，读 B 站现有 webhook_url 补登，避免抽新路径建多条 webhook。
+			existing, fetchMsg, err := a.fetchSiteBShellConfig(siteB, operator)
+			result.Deploy = joinSiteBUpdateMessages(deployMsg, fetchMsg)
+			if err != nil {
+				result.Message = result.Deploy
+				return result
+			}
+			config = existing
 		}
 
 		webhookMsg, webhookOK := a.registerSiteBStripeWebhook(siteB, platform, config, operator)
 		result.Webhook = webhookMsg
-		result.OK = deployOK && webhookOK
-		result.Message = joinSiteBUpdateMessages(deployMsg, webhookMsg)
+		result.OK = webhookOK
+		result.Message = joinSiteBUpdateMessages(result.Deploy, webhookMsg)
 	}
 	if result.OK {
 		if err := a.markSiteBCodeUpdated(siteB, operator); err != nil {
@@ -556,12 +572,20 @@ func (a *App) bumpStripeWordBankUsage(items []model.StripeWordBank, operator str
 	}
 }
 
+type shellDeployOutcome int
+
+const (
+	shellDeployFailed shellDeployOutcome = iota
+	shellDeployOK
+	shellDeployAlreadyExists // stripe_deal 已不在（目录已改名），可读现有 config 补登 webhook
+)
+
 // deploySiteBShell POST 整份 config 到 B 站 top.php?mode=1（没有再试 win.php）。
-// 壳包会写入 stripe_deal/config.php 再改名为 config.dir；目标目录已存在则跳过改名。
-func (a *App) deploySiteBShell(siteB *model.SiteB, config map[string]string, operator string) (string, bool) {
+// code=1 改名成功；「运行目录有误」表示目录已存在，需改读现有 config；其它失败直接停。
+func (a *App) deploySiteBShell(siteB *model.SiteB, config map[string]string, operator string) (string, shellDeployOutcome) {
 	body, err := json.Marshal(config)
 	if err != nil {
-		return "组装配置失败: " + err.Error(), false
+		return "组装配置失败: " + err.Error(), shellDeployFailed
 	}
 	entries := []struct {
 		name string
@@ -581,43 +605,139 @@ func (a *App) deploySiteBShell(siteB *model.SiteB, config map[string]string, ope
 			a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, string(body), "", entry.name+" 请求失败: "+err.Error(), false)
 			continue
 		}
-		msg, ok, reachable := parseWinMode1Response(respBody, config["dir"])
-		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, string(body), string(respBody), entry.name+"："+msg, ok && reachable)
+		msg, outcome, reachable := parseWinMode1Response(respBody, config["dir"])
+		okLog := outcome == shellDeployOK || outcome == shellDeployAlreadyExists
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, string(body), string(respBody), entry.name+"："+msg, okLog && reachable)
 		if !reachable {
 			lastErr = msg
 			continue
 		}
-		return entry.name + "：" + msg, ok
+		return entry.name + "：" + msg, outcome
 	}
 	if lastErr == "" {
 		lastErr = "top.php / win.php 均不可用"
 	}
 	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, lastTarget, string(body), "", "部署请求失败: "+lastErr, false)
-	return "部署请求失败: " + lastErr, false
+	return "部署请求失败: " + lastErr, shellDeployFailed
 }
 
-// parseWinMode1Response 解析 mode=1 返回。code=1 为改名成功；「运行目录有误」视为已部署过、跳过改名。
-func parseWinMode1Response(respBody []byte, fallbackDir string) (msg string, ok, reachable bool) {
+// parseWinMode1Response 解析 mode=1。成功只认 code=1；「运行目录有误」表示已改名可补登；其它失败。
+func parseWinMode1Response(respBody []byte, fallbackDir string) (msg string, outcome shellDeployOutcome, reachable bool) {
 	var raw winMode1Response
 	if err := json.Unmarshal(respBody, &raw); err != nil {
-		return "部署返回不是 JSON: " + truncateNotifyBody(respBody), false, false
+		return "部署返回不是 JSON: " + truncateNotifyBody(respBody), shellDeployFailed, false
 	}
 	code, _ := parseFlexibleInt(raw.Code)
-	text := strings.TrimSpace(raw.Msg)
 	if code == 1 {
 		dir := strings.TrimSpace(raw.Dir)
 		if dir == "" {
 			dir = fallbackDir
 		}
-		return "已运行，目录 " + dir, true, true
+		return "已运行，目录 " + dir, shellDeployOK, true
 	}
-	if strings.Contains(text, "运行目录有误") {
-		return "运行目录已存在，跳过改名", true, true
-	}
+	text := strings.TrimSpace(raw.Msg)
 	if text == "" {
 		text = truncateNotifyBody(respBody)
 	}
-	return "部署失败: " + text, false, true
+	if strings.Contains(text, "运行目录有误") {
+		return "运行目录已存在，改为读取现有配置补登 webhook", shellDeployAlreadyExists, true
+	}
+	return "部署失败: " + text, shellDeployFailed, true
+}
+
+// fetchSiteBShellConfig 调壳包 mode=2 读取运行目录下已有 config.php（含 webhook_url）。
+func (a *App) fetchSiteBShellConfig(siteB *model.SiteB, operator string) (map[string]string, string, error) {
+	dir := strings.Trim(strings.TrimSpace(siteB.RunDirectory), "/")
+	if dir == "" {
+		dir = model.SiteBDefaultRunDirectory
+	}
+	entries := []struct {
+		name string
+		path string
+	}{
+		{name: "top.php", path: "/top.php?mode=2&dir=" + url.QueryEscape(dir)},
+		{name: "win.php", path: "/win.php?mode=2&dir=" + url.QueryEscape(dir)},
+	}
+	lastErr := ""
+	lastTarget := ""
+	for _, entry := range entries {
+		target := siteBPublicURL(siteB.Domain, entry.path)
+		lastTarget = target
+		respBody, err := getSiteB(target)
+		if err != nil {
+			lastErr = err.Error()
+			a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, "", "", entry.name+" 读取配置失败: "+err.Error(), false)
+			continue
+		}
+		cfg, err := parseShellConfigResponse(respBody)
+		if err != nil {
+			lastErr = err.Error()
+			a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, "", string(respBody), entry.name+"："+err.Error(), false)
+			continue
+		}
+		webhookURL := strings.TrimSpace(cfg["webhook_url"])
+		if webhookURL == "" {
+			lastErr = "现有配置缺少 webhook_url"
+			a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, "", string(respBody), entry.name+"："+lastErr, false)
+			continue
+		}
+		msg := "已读取现有配置 webhook_url=" + webhookURL
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, target, "", string(respBody), entry.name+"："+msg, true)
+		return cfg, msg, nil
+	}
+	if lastErr == "" {
+		lastErr = "top.php / win.php 均不可读配置"
+	}
+	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionShellDeploy, lastTarget, "", "", "读取现有配置失败: "+lastErr, false)
+	return nil, "读取现有配置失败: " + lastErr, fmt.Errorf("%s", lastErr)
+}
+
+func parseShellConfigResponse(respBody []byte) (map[string]string, error) {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(respBody, &raw); err != nil {
+		return nil, fmt.Errorf("配置返回不是 JSON: %s", truncateNotifyBody(respBody))
+	}
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("配置为空")
+	}
+	out := make(map[string]string, len(raw))
+	for key, value := range raw {
+		switch v := value.(type) {
+		case string:
+			out[key] = v
+		case nil:
+			out[key] = ""
+		default:
+			b, err := json.Marshal(v)
+			if err != nil {
+				out[key] = fmt.Sprint(v)
+			} else {
+				out[key] = strings.Trim(string(b), `"`)
+			}
+		}
+	}
+	return out, nil
+}
+
+func getSiteB(target string) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "payment-center")
+	resp, err := siteBHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateNotifyBody(body))
+	}
+	return body, nil
 }
 
 // registerSiteBStripeWebhook 对该 B 站每个已启用且有私钥的通道账号，请求壳包去 Stripe 登记 webhook。

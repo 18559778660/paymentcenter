@@ -20,6 +20,8 @@ coverage.out
 # Logs
 *.log
 logs/
+system_logs.sql
+tmp_dump_system_logs.py
 
 # Environment files
 .env

@@ -69,7 +69,11 @@ Body：`{ "ids": [B站ID] }`
 - 没有再试 `https://B/win.php?mode=1`
 
 壳包收到后：把配置写入 `stripe_deal/config.php`，再把目录 `stripe_deal` **改名为后台填的运行目录**（例如 `online_payment`、`subscription`）。  
-目录已经存在时会提示「运行目录有误」，支付中心按**已部署过、跳过改名**处理。
+
+- 返回 `code=1`：部署成功，再用本次 config 的 `webhook_url` 登记 Stripe webhook。  
+- 返回「运行目录有误」（`stripe_deal` 已不在）：**不再写新配置**，改调 `mode=2` 读现有 `config.php` 里的 `webhook_url` 补登，避免抽新路径建多条 webhook。  
+- 其它失败：停止，不登记、不改「已更新」。  
+两步都成功才打已更新标记。
 
 写入 B 站 `config.php` 的字段：
 
