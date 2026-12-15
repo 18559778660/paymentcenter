@@ -83,9 +83,10 @@ Body：`{ "ids": [B站ID] }`
 | `channel` | 平台，固定 `stripe` | 走哪套 PHP |
 | `webhook_url` | 单词库「webhook链接」，没有就 `/webhook_page` | Stripe 回调伪装路径，伪静态转到 `stripe_webhook.php` |
 | `form_url` `jump_url` `return_url` `cancel_url` `notify_url` | 单词库「回调路径」，没有就 `/form_page` 等 | 跳转/回跳/取消/异步伪装路径，伪静态转到 `index.php` |
+| `refund_url` | 单词库「退款路径」，没有就 `/refund_page` | 退款伪装路径，伪静态转到 `stripe_refund.php` |
 | `invoice` `page` `order_no` `order_id` | 写死 | 壳包内部参数名 |
 | `invoice_prefix` `invoice_length` `invoice_tag` `type` | 写死 | 账单号格式 |
-| `meta_data` `refund_url` | 空 | 占位 |
+| `meta_data` | 空 | 占位 |
 
 另外会改支付中心通道账号上的 `web_secret`（Stripe 的 `whsec_...`），这不是 `config.php` 字段。
 

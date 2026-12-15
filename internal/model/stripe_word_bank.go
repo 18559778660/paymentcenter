@@ -3,9 +3,10 @@ package model
 import "time"
 
 const (
-	StripeWordBankConfigWebhook  = "webhook链接"
-	StripeWordBankConfigCallback   = "回调路径"
-	StripeWordBankConfigDirectory  = "目录"
+	StripeWordBankConfigWebhook   = "webhook链接"
+	StripeWordBankConfigCallback  = "回调路径"
+	StripeWordBankConfigRefund    = "退款路径"
+	StripeWordBankConfigDirectory = "目录"
 )
 
 // StripeWordBank Stripe 路径单词库。
