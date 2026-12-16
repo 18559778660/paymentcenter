@@ -69,6 +69,7 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	target := siteBPublicURL(siteB.Domain, refundPath)
 	payMajor := stripeMinorToMajor(order.Amount, order.Currency)
 	payAmountText := formatShopyyPayAmount(payMajor)
+	acctCtx := a.loadRefundAccountContext(order)
 	payload, err := json.Marshal(map[string]interface{}{
 		"invoice":            order.ID,
 		"transaction_number": providerRef,
@@ -77,18 +78,23 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	if err != nil {
 		return nil, err
 	}
+	logRequest := refundSystemLogRequest(payload, acctCtx)
 
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, fmt.Sprintf(
-		"发起退款：操作人 %s，目标 %s，pi=%s，amount=%s %s",
-		firstNonEmpty(operator, "-"), target, providerRef, payAmountText, strings.ToUpper(order.Currency),
+		"发起退款：操作人：%s；账号：%s；Stripe账号：%s；Stripe邮箱：%s；目标：%s；pi：%s；amount：%s %s",
+		firstNonEmpty(operator, "-"),
+		firstNonEmpty(acctCtx.LocalLabel, "-"),
+		firstNonEmpty(acctCtx.StripeID, "-"),
+		firstNonEmpty(acctCtx.StripeEmail, firstNonEmpty(acctCtx.StripeErr, "未返回")),
+		target, providerRef, payAmountText, strings.ToUpper(order.Currency),
 	))
 
 	respBody, err := postSiteBJSON(target, payload)
 	if err != nil {
 		failMsg := "退款请求失败: " + err.Error()
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, failMsg)
-		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, string(payload), "",
-			"订单 "+order.ID+"："+failMsg, false)
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, logRequest, "",
+			refundSystemLogMessage(order.ID, acctCtx, failMsg), false)
 		return nil, fmt.Errorf("退款请求失败: %w", err)
 	}
 
@@ -96,8 +102,8 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	if err := json.Unmarshal(respBody, &raw); err != nil {
 		failMsg := "退款返回不是 JSON: " + truncateNotifyBody(respBody)
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, failMsg)
-		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, string(payload), string(respBody),
-			"订单 "+order.ID+"："+failMsg, false)
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, logRequest, string(respBody),
+			refundSystemLogMessage(order.ID, acctCtx, failMsg), false)
 		return nil, fmt.Errorf("退款返回不是 JSON")
 	}
 	code, _ := parseFlexibleInt(raw.Code)
@@ -110,8 +116,8 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	if code != 2 {
 		failMsg := "退款失败: " + msg
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, failMsg)
-		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, string(payload), string(respBody),
-			"订单 "+order.ID+"："+failMsg, false)
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, logRequest, string(respBody),
+			refundSystemLogMessage(order.ID, acctCtx, failMsg), false)
 		return nil, fmt.Errorf("退款失败: %s", msg)
 	}
 
@@ -128,8 +134,8 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	}
 	okMsg := "退款受理成功: " + msg + "，订单状态=" + string(order.Status)
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, okMsg)
-	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, string(payload), string(respBody),
-		"订单 "+order.ID+"："+okMsg, true)
+	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, logRequest, string(respBody),
+		refundSystemLogMessage(order.ID, acctCtx, okMsg), true)
 	return order, nil
 }
 
@@ -181,4 +187,111 @@ func refundStatusSucceeded(raw json.RawMessage) bool {
 	}
 	status, _ := asMap["status"].(string)
 	return strings.EqualFold(strings.TrimSpace(status), "succeeded")
+}
+
+type refundAccountContext struct {
+	AccountID    uint
+	LocalLabel   string
+	StripeID     string
+	StripeEmail  string
+	StripeName   string
+	StripeErr    string
+}
+
+// loadRefundAccountContext 本地通道账号 + 用 sk_ 拉 Stripe 官方账号（失败只记原因，不阻断退款）。
+func (a *App) loadRefundAccountContext(order *model.Order) refundAccountContext {
+	out := refundAccountContext{}
+	if a == nil || a.store == nil || order == nil || order.ChannelAccountID == 0 {
+		return out
+	}
+	out.AccountID = order.ChannelAccountID
+	acc, err := a.store.GetChannelAccountByID(order.ChannelAccountID)
+	if err != nil || acc == nil {
+		out.LocalLabel = fmt.Sprintf("#%d", order.ChannelAccountID)
+		return out
+	}
+	parts := []string{fmt.Sprintf("#%d", acc.ID)}
+	if name := strings.TrimSpace(acc.AccountNo); name != "" {
+		parts = append(parts, name)
+	}
+	if alias := strings.TrimSpace(acc.Alias); alias != "" {
+		parts = append(parts, alias)
+	}
+	out.LocalLabel = strings.Join(parts, " ")
+
+	profile, err := fetchStripeAccountProfile(acc.PrivateKey)
+	if err != nil {
+		out.StripeErr = clipRunes(err.Error(), 120)
+		return out
+	}
+	if profile != nil {
+		out.StripeID = profile.ID
+		out.StripeEmail = profile.Email
+		out.StripeName = profile.Name
+	}
+	return out
+}
+
+func refundSystemLogMessage(orderID string, acct refundAccountContext, detail string) string {
+	orderID = strings.TrimSpace(orderID)
+	detail = strings.TrimSpace(detail)
+	parts := make([]string, 0, 6)
+	if orderID != "" {
+		parts = append(parts, "订单："+orderID)
+	}
+	if label := strings.TrimSpace(acct.LocalLabel); label != "" {
+		parts = append(parts, "账号："+label)
+	}
+	if id := strings.TrimSpace(acct.StripeID); id != "" {
+		parts = append(parts, "Stripe账号："+id)
+	}
+	switch {
+	case strings.TrimSpace(acct.StripeEmail) != "":
+		parts = append(parts, "Stripe邮箱："+strings.TrimSpace(acct.StripeEmail))
+	case strings.TrimSpace(acct.StripeErr) != "":
+		parts = append(parts, "Stripe邮箱：查询失败")
+	case strings.TrimSpace(acct.StripeID) != "":
+		parts = append(parts, "Stripe邮箱：未返回")
+	}
+	if name := strings.TrimSpace(acct.StripeName); name != "" {
+		parts = append(parts, "Stripe商户名："+name)
+	}
+	if detail != "" {
+		parts = append(parts, detail)
+	}
+	return strings.Join(parts, "；")
+}
+
+// refundSystemLogRequest 系统日志请求体：真实打 B 的字段 + 本地/官方账号快照（不发给 B）。
+func refundSystemLogRequest(payload []byte, acct refundAccountContext) string {
+	var body map[string]interface{}
+	if err := json.Unmarshal(payload, &body); err != nil || body == nil {
+		body = map[string]interface{}{}
+		if len(payload) > 0 {
+			body["raw"] = string(payload)
+		}
+	}
+	if acct.AccountID > 0 {
+		body["channel_account_id"] = acct.AccountID
+	}
+	if label := strings.TrimSpace(acct.LocalLabel); label != "" {
+		body["channel_account"] = label
+	}
+	if acct.StripeID != "" {
+		body["stripe_account_id"] = acct.StripeID
+	}
+	if acct.StripeEmail != "" {
+		body["stripe_email"] = acct.StripeEmail
+	}
+	if acct.StripeName != "" {
+		body["stripe_business_name"] = acct.StripeName
+	}
+	if acct.StripeErr != "" {
+		body["stripe_account_error"] = acct.StripeErr
+	}
+	out, err := json.Marshal(body)
+	if err != nil {
+		return string(payload)
+	}
+	return string(out)
 }

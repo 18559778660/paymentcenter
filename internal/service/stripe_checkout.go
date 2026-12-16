@@ -5,11 +5,64 @@ import (
 	"strings"
 
 	"github.com/stripe/stripe-go/v82"
+	"github.com/stripe/stripe-go/v82/account"
 	"github.com/stripe/stripe-go/v82/balancetransaction"
 	"github.com/stripe/stripe-go/v82/charge"
 	"github.com/stripe/stripe-go/v82/checkout/session"
 	"github.com/stripe/stripe-go/v82/paymentintent"
 )
+
+// stripeAccountProfile 用 sk_ 调 GET /v1/account 拿到的官方账号摘要。
+type stripeAccountProfile struct {
+	ID    string
+	Email string
+	Name  string
+}
+
+// fetchStripeAccountProfile 用私钥拉取 Stripe 账号 id / email / 商户名（失败不影响主流程）。
+func fetchStripeAccountProfile(secretKey string) (*stripeAccountProfile, error) {
+	secretKey = strings.TrimSpace(secretKey)
+	if secretKey == "" {
+		return nil, fmt.Errorf("stripe secret key missing")
+	}
+	client := account.Client{
+		B:   stripe.GetBackend(stripe.APIBackend),
+		Key: secretKey,
+	}
+	acc, err := client.Get()
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		return nil, fmt.Errorf("stripe account empty")
+	}
+	out := &stripeAccountProfile{
+		ID:    strings.TrimSpace(acc.ID),
+		Email: firstNonEmpty(strings.TrimSpace(acc.Email), stripeAccountFallbackEmail(acc)),
+	}
+	if acc.BusinessProfile != nil {
+		out.Name = strings.TrimSpace(acc.BusinessProfile.Name)
+	}
+	return out, nil
+}
+
+// stripeAccountFallbackEmail 主邮箱为空时，尝试支持邮箱 / 个人邮箱。
+func stripeAccountFallbackEmail(acc *stripe.Account) string {
+	if acc == nil {
+		return ""
+	}
+	if acc.BusinessProfile != nil {
+		if email := strings.TrimSpace(acc.BusinessProfile.SupportEmail); email != "" {
+			return email
+		}
+	}
+	if acc.Individual != nil {
+		if email := strings.TrimSpace(acc.Individual.Email); email != "" {
+			return email
+		}
+	}
+	return ""
+}
 
 // 本文件是路1遗留：支付中心用 SK 直连创建 Stripe Checkout、再查手续费。
 // createStripeCheckoutSession 已无调用方（建单改走 B 站 hop）。
