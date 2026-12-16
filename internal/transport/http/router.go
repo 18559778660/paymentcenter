@@ -178,6 +178,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			authed.GET("/orders/:id", orderController.Get)
 			authed.POST("/orders/:id/paid", orderController.MarkPaid)
 			authed.POST("/orders/:id/failed", orderController.MarkFailed)
+			authed.POST("/orders/:id/refund", orderController.Refund)
 
 			// 订单日志
 			authed.GET("/order-logs", orderLogController.List)

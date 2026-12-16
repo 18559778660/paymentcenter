@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -104,6 +105,29 @@ func (o *OrderController) MarkPaid(c *gin.Context) {
 		return
 	}
 	response.SuccessMsg(c, order, "updated")
+}
+
+// Refund 管理端发起壳包全额退款。
+func (o *OrderController) Refund(c *gin.Context) {
+	order, err := o.app.RefundOrder(c.Param("id"), operatorName(c))
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrOrderRefundNotFound):
+			response.Fail(c, "订单不存在")
+		case errors.Is(err, service.ErrOrderRefundStatusInvalid):
+			response.Fail(c, "仅已支付订单可退款")
+		case errors.Is(err, service.ErrOrderRefundNoProviderRef):
+			response.Fail(c, "缺少 Stripe 交易号（pi_），无法退款")
+		case errors.Is(err, service.ErrOrderRefundNoSiteB):
+			response.Fail(c, "订单未关联 B 站，无法退款")
+		case errors.Is(err, service.ErrOrderRefundSaaSUnsupported):
+			response.Fail(c, "saas B 退款暂未对接，仅支持壳包")
+		default:
+			response.Fail(c, err.Error())
+		}
+		return
+	}
+	response.SuccessMsg(c, order, "退款已提交")
 }
 
 // MarkFailed 人工标记订单失败。

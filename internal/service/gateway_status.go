@@ -171,8 +171,26 @@ func (a *App) applySiteBOrderStatus(order *model.Order, siteBStatus int64, paylo
 		return true, true, nil
 
 	case siteBOrderStatusRefund, siteBOrderStatusPartial:
-		a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "B站回写退款状态，当前版本暂不处理，"+siteBWritebackLogDetail(comment))
-		return false, false, nil
+		if order.Status == model.OrderStatusRefunded {
+			a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "B站重复回写退款，忽略，"+siteBWritebackLogDetail(comment))
+			return false, false, nil
+		}
+		if order.Status != model.OrderStatusPaid && order.Status != model.OrderStatusRefunding {
+			a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "B站回写退款但订单非已支付/退款中，忽略，"+siteBWritebackLogDetail(comment))
+			return false, false, nil
+		}
+		order.Status = model.OrderStatusRefunded
+		if txn != "" {
+			order.ProviderRef = firstNonEmpty(order.ProviderRef, txn)
+		}
+		if siteBStatus == siteBOrderStatusPartial {
+			order.ErrorMessage = firstNonEmpty(comment, "部分退款")
+		} else {
+			order.ErrorMessage = firstNonEmpty(comment, "已退款")
+		}
+		a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "B站回写退款成功，"+siteBWritebackLogDetail(comment))
+		// 暂不异步通知 A：Shopyy 退款状态码未约定，避免误标失败。
+		return true, false, nil
 
 	default:
 		return false, false, fmt.Errorf("%w: 未知状态 %d", ErrGatewaySiteBOrderInvalid, siteBStatus)

@@ -109,6 +109,10 @@ func siteBStatusFromOrder(order *model.Order) int {
 	switch order.Status {
 	case model.OrderStatusPaid:
 		return siteBOrderStatusPaid
+	case model.OrderStatusRefunded:
+		return siteBOrderStatusRefund
+	case model.OrderStatusRefunding:
+		return siteBOrderStatusPartial
 	case model.OrderStatusFailed:
 		return siteBOrderStatusFailed
 	case model.OrderStatusCancelled:

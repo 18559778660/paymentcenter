@@ -9,6 +9,8 @@ const (
 	OrderStatusCreated   OrderStatus = "created"   // 已创建
 	OrderStatusPending   OrderStatus = "pending"   // 待支付
 	OrderStatusPaid      OrderStatus = "paid"      // 已支付
+	OrderStatusRefunding OrderStatus = "refunding" // 退款中（已向 B/Stripe 发起）
+	OrderStatusRefunded  OrderStatus = "refunded"  // 已退款
 	OrderStatusFailed    OrderStatus = "failed"    // 失败
 	OrderStatusCancelled OrderStatus = "cancelled" // 已取消
 )

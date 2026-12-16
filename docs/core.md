@@ -119,3 +119,16 @@ Body：`{ "ids": [B站ID] }`
 - 新 B、目录还是 `stripe_deal` 时才需要点一次。
 - 支付中心 `POST /api/webhooks/stripe` 是旧路 1 遗留，现在付款不用。
 - 壳包 `GET /api/gateway/getInfo` 支付中心没接这条；下单时订单已经随 `check.php` 带过去了。
+
+---
+
+## 退款（壳包）
+
+管理端订单列表「退款」→ `POST /api/orders/{pc_id}/refund`：
+
+1. 读 B 站 `config.refund_url`（没有则 `/refund_page`）  
+2. POST JSON：`invoice`（pc_）、`transaction_number`（`pi_`）、`pay_amount`  
+3. B 回 `code=2` 受理；订单标 `refunding`，若回包已 `succeeded` 则直接 `refunded`  
+4. Stripe `charge.refunded` → B → `orderStatusUpdate` `status=4` → 标 `refunded`（暂不通知 A）
+
+仅壳包；saas 暂未对接。B 站伪静态需能把 `refund_url` 转到 `stripe_refund.php`。
