@@ -107,6 +107,16 @@ func (o *OrderController) MarkPaid(c *gin.Context) {
 	response.SuccessMsg(c, order, "updated")
 }
 
+// SyncFee 管理端补拉 / 刷新 Stripe 手续费。
+func (o *OrderController) SyncFee(c *gin.Context) {
+	item, err := o.app.SyncOrderFeeItem(c.Param("id"), operatorName(c))
+	if err != nil {
+		response.Fail(c, err.Error())
+		return
+	}
+	response.SuccessMsg(c, item, "手续费已更新")
+}
+
 // Refund 管理端发起壳包全额退款。
 func (o *OrderController) Refund(c *gin.Context) {
 	order, err := o.app.RefundOrder(c.Param("id"), operatorName(c))

@@ -39,9 +39,11 @@ type OrderListItem struct {
 	Currency         string `json:"currency"`
 	SiteAmount       string `json:"siteAmount"`
 	TradeAmount      string `json:"tradeAmount"`
-	Fee              string `json:"fee"`
-	FeeAmount        int64  `json:"feeAmount"`
-	UsdDiff          string `json:"usdDiff"`
+	Fee              string               `json:"fee"`
+	FeeAmount        int64                `json:"feeAmount"`
+	FeeCurrency      string               `json:"feeCurrency"`
+	FeeDetails       []OrderFeeDetailItem `json:"feeDetails"`
+	UsdDiff          string               `json:"usdDiff"`
 	SettleRate       int    `json:"settleRate"`
 	SettleAmount     string `json:"settleAmount"`
 	Status           string `json:"status"`
@@ -423,8 +425,10 @@ func toOrderListItem(
 		Currency:         order.Currency,
 		SiteAmount:       amountText,
 		TradeAmount:      amountText, // 当前无独立交易金额字段，与网站金额一致
-		Fee:              formatOrderFee(order.Fee, order.Currency),
+		Fee:              formatOrderFee(order.Fee, firstNonEmpty(order.FeeCurrency, order.Currency)),
 		FeeAmount:        order.Fee,
+		FeeCurrency:      firstNonEmpty(order.FeeCurrency, order.Currency),
+		FeeDetails:       parseOrderFeeDetails(order.FeeDetails),
 		UsdDiff:          formatOrderUsdDiff(order.UsdDiff),
 		SettleRate:       order.SettleRate,
 		SettleAmount:     formatOrderSettleAmount(order),

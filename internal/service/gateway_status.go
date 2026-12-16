@@ -92,6 +92,10 @@ func (a *App) SiteBOrderStatusUpdate(token, orderJSON string) (SiteBOrderStatusU
 			a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "异步通知A站成功")
 		}
 	}
+	// 支付成功后补拉 Stripe 手续费（含分项）；未就绪会后台重试。
+	if order.Status == model.OrderStatusPaid && order.Fee <= 0 {
+		a.scheduleOrderFeeBackfill(order.ID)
+	}
 
 	return SiteBOrderStatusUpdateResult{
 		RedirectNext: siteBRedirectNext(order, siteBStatus),

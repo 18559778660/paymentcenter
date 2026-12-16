@@ -41,6 +41,8 @@ type Order struct {
 	CheckoutURL      string      `gorm:"column:checkout_url;type:text" json:"checkout_url,omitempty"`                             // 支付跳转地址
 	ProviderRef      string      `gorm:"column:provider_ref;type:varchar(128);not null;default:''" json:"provider_ref,omitempty"` // 支付平台交易号
 	Fee              int64       `gorm:"column:fee;not null;default:0" json:"fee"`                                                // Stripe 手续费，最小货币单位
+	FeeCurrency      string      `gorm:"column:fee_currency;type:varchar(16);not null;default:''" json:"fee_currency"`            // 手续费币种（balance_transaction.currency）
+	FeeDetails       string      `gorm:"column:fee_details;type:text" json:"fee_details,omitempty"`                               // 手续费分项 JSON（fee_details）
 	UsdDiff          *float64    `gorm:"column:usd_diff;type:decimal(18,4)" json:"usd_diff,omitempty"`                            // 按商户汇率偏差折算后的美元金额
 	SettleRate       int         `gorm:"column:settle_rate;not null;default:0" json:"settle_rate"`                                // 下单时通道结算比例快照，百分制，0 表示 100%
 	SettleAmount     int64       `gorm:"column:settle_amount;not null;default:0" json:"settle_amount"`                            // 结算金额，最小货币单位；比例 0 时等于 amount

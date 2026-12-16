@@ -10,9 +10,11 @@ const (
 	SystemLogActionGatewayPay   = "gateway_pay"
 	SystemLogActionGatewayHop   = "gateway_hop"
 	SystemLogActionOrderRefund  = "order_refund"
+	SystemLogActionOrderFee     = "order_fee"
 	SystemLogKindUpdateCode     = "update_code"
 	SystemLogKindGatewayPay     = "gateway_pay"
 	SystemLogKindOrderRefund    = "order_refund"
+	SystemLogKindOrderFee       = "order_fee"
 	SystemLogRetentionDays      = 14
 )
 
@@ -30,12 +32,14 @@ func SystemLogActionsByKind(kind string) []string {
 		return []string{SystemLogActionGatewayPay, SystemLogActionGatewayHop}
 	case SystemLogKindOrderRefund:
 		return []string{SystemLogActionOrderRefund}
+	case SystemLogKindOrderFee:
+		return []string{SystemLogActionOrderFee}
 	default:
 		return nil
 	}
 }
 
-// SystemLog 后台请求日志：更新代码、A 站网关建单、建单 hop、以及管理端退款。
+// SystemLog 后台请求日志：更新代码、网关建单/hop、退款、手续费。
 type SystemLog struct {
 	ID        uint      `gorm:"column:id;primaryKey;autoIncrement;comment:日志ID" json:"id"`
 	SiteBID   uint      `gorm:"column:site_b_id;not null;default:0;index;comment:B站ID" json:"site_b_id"`
