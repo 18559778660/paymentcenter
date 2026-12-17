@@ -280,6 +280,14 @@ func (a *App) buildSiteBSaaSSetupConfig(siteB *model.SiteB, platform *model.Plat
 		picked = append(picked, *word)
 	}
 
+	refundURL, word, err := a.pickStripeWordBank(model.StripeWordBankConfigRefund, used, "/"+dir+"/refund")
+	if err != nil {
+		return nil, nil, err
+	}
+	if word != nil {
+		picked = append(picked, *word)
+	}
+
 	callbackKeys := []string{"form_url", "jump_url", "return_url", "cancel_url", "notify_url"}
 	callbackPads := []string{"/form", "/jump", "/return", "/cancel", "/notify"}
 	paymentCode, err := a.saasPaymentCode(siteB, platform)
@@ -294,6 +302,7 @@ func (a *App) buildSiteBSaaSSetupConfig(siteB *model.SiteB, platform *model.Plat
 		"page":         "page",
 		"check_url":    saasCheckURL,
 		"webhook_url":  saasPublicPath(webhookURL, "/"+dir+"/webhook"),
+		"refund_url":   saasPublicPath(refundURL, "/"+dir+"/refund"),
 	}
 	for i, key := range callbackKeys {
 		value, word, err := a.pickStripeWordBank(model.StripeWordBankConfigCallback, used, callbackPads[i])
@@ -649,6 +658,105 @@ func parseWinMode1Response(respBody []byte, fallbackDir string) (msg string, out
 		return "运行目录已存在，改为读取现有配置补登 webhook", shellDeployAlreadyExists, true
 	}
 	return "部署失败: " + text, shellDeployFailed, true
+}
+
+// fetchSiteBSaaSConfig 调 saas ③ GET /api/public/topwin-b/config 读取线上配置（含 refund_url）。
+func (a *App) fetchSiteBSaaSConfig(siteB *model.SiteB, operator string) (map[string]string, string, error) {
+	if siteB == nil {
+		return nil, "saas B 为空", fmt.Errorf("saas B 为空")
+	}
+	token := strings.TrimSpace(siteB.SetupToken)
+	if token == "" {
+		return nil, "saas B 未填写接入凭证", fmt.Errorf("saas B 未填写接入凭证")
+	}
+	paymentCode := "stripe"
+	if platform, err := a.getPlatformByID(siteB.PlatformID); err == nil && platform != nil {
+		if code, err := a.saasPaymentCode(siteB, platform); err == nil && strings.TrimSpace(code) != "" {
+			paymentCode = strings.TrimSpace(code)
+		} else if fallback := strings.ToLower(strings.TrimSpace(platform.Code)); fallback != "" {
+			paymentCode = fallback
+		}
+	}
+	target := siteBPublicURL(siteB.Domain, "/api/public/topwin-b/config?payment_code="+url.QueryEscape(paymentCode))
+	respBody, err := getSiteBWithToken(target, token)
+	if err != nil {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, "", "",
+			"saas 读取配置失败: "+err.Error(), false)
+		return nil, "saas 读取配置失败: " + err.Error(), err
+	}
+	cfg, err := parseSaaSConfigResponse(respBody)
+	if err != nil {
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, "", string(respBody),
+			"saas 读取配置失败: "+err.Error(), false)
+		return nil, "saas 读取配置失败: " + err.Error(), err
+	}
+	msg := "已读取 saas 配置"
+	if path := strings.TrimSpace(cfg["refund_url"]); path != "" {
+		msg += " refund_url=" + path
+	}
+	a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, "payment_code="+paymentCode, string(respBody), msg, true)
+	return cfg, msg, nil
+}
+
+func parseSaaSConfigResponse(respBody []byte) (map[string]string, error) {
+	var raw struct {
+		Code json.RawMessage        `json:"code"`
+		Msg  string                 `json:"msg"`
+		Data map[string]interface{} `json:"data"`
+	}
+	if err := json.Unmarshal(respBody, &raw); err != nil {
+		return nil, fmt.Errorf("配置返回不是 JSON: %s", truncateNotifyBody(respBody))
+	}
+	code, _ := parseFlexibleInt(raw.Code)
+	if code != 1 {
+		msg := strings.TrimSpace(raw.Msg)
+		if msg == "" {
+			msg = truncateNotifyBody(respBody)
+		}
+		return nil, fmt.Errorf("%s", msg)
+	}
+	if len(raw.Data) == 0 {
+		return nil, fmt.Errorf("配置 data 为空")
+	}
+	out := make(map[string]string, len(raw.Data))
+	for key, value := range raw.Data {
+		switch v := value.(type) {
+		case string:
+			out[key] = v
+		case nil:
+			out[key] = ""
+		default:
+			b, err := json.Marshal(v)
+			if err != nil {
+				out[key] = fmt.Sprint(v)
+			} else {
+				out[key] = strings.Trim(string(b), `"`)
+			}
+		}
+	}
+	return out, nil
+}
+
+func getSiteBWithToken(target, setupToken string) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "payment-center")
+	req.Header.Set("X-Topwin-Setup-Token", strings.TrimSpace(setupToken))
+	resp, err := siteBHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateNotifyBody(body))
+	}
+	return body, nil
 }
 
 // fetchSiteBShellConfig 调壳包 mode=2 读取运行目录下已有 config.php（含 webhook_url）。

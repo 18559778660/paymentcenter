@@ -117,7 +117,7 @@ func (o *OrderController) SyncFee(c *gin.Context) {
 	response.SuccessMsg(c, item, "手续费已更新")
 }
 
-// Refund 管理端发起壳包全额退款。
+// Refund 管理端发起全额退款（壳包 / saas）。
 func (o *OrderController) Refund(c *gin.Context) {
 	order, err := o.app.RefundOrder(c.Param("id"), operatorName(c))
 	if err != nil {
@@ -130,8 +130,6 @@ func (o *OrderController) Refund(c *gin.Context) {
 			response.Fail(c, "缺少 Stripe 交易号（pi_），无法退款")
 		case errors.Is(err, service.ErrOrderRefundNoSiteB):
 			response.Fail(c, "订单未关联 B 站，无法退款")
-		case errors.Is(err, service.ErrOrderRefundSaaSUnsupported):
-			response.Fail(c, "saas B 退款暂未对接，仅支持壳包")
 		default:
 			response.Fail(c, err.Error())
 		}

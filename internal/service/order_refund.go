@@ -15,7 +15,6 @@ var (
 	ErrOrderRefundStatusInvalid = errors.New("order status not refundable")
 	ErrOrderRefundNoProviderRef = errors.New("order missing payment intent")
 	ErrOrderRefundNoSiteB       = errors.New("order missing site b")
-	ErrOrderRefundSaaSUnsupported = errors.New("saas refund not supported yet")
 )
 
 type siteBRefundResponse struct {
@@ -24,7 +23,7 @@ type siteBRefundResponse struct {
 	Data json.RawMessage `json:"data"`
 }
 
-// RefundOrder 管理端发起全额退款：读 B 站 config.refund_url，POST 壳包 stripe_refund。
+// RefundOrder 管理端发起全额退款：读 B 站 config.refund_url，POST 壳包/saas 退款入口。
 func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	orderID = strings.TrimSpace(orderID)
 	if orderID == "" {
@@ -57,9 +56,6 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	siteB, err := a.resolveOrderSiteB(order)
 	if err != nil {
 		return nil, err
-	}
-	if siteBUsesSaaSCheck(siteB) {
-		return nil, ErrOrderRefundSaaSUnsupported
 	}
 
 	refundPath, err := a.resolveSiteBRefundPath(siteB, operator)
@@ -112,8 +108,12 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 		msg = truncateNotifyBody(respBody)
 	}
 
-	// 壳包：code=2 退款中/成功受理；code=0 失败。
-	if code != 2 {
+	// 壳包：code=2 受理；saas：兼容 code=1/2。
+	accepted := code == 2
+	if siteBUsesSaaSCheck(siteB) {
+		accepted = code == 1 || code == 2
+	}
+	if !accepted {
 		failMsg := "退款失败: " + msg
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, failMsg)
 		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderRefund, target, logRequest, string(respBody),
@@ -164,12 +164,36 @@ func (a *App) resolveOrderSiteB(order *model.Order) (*model.SiteB, error) {
 }
 
 func (a *App) resolveSiteBRefundPath(siteB *model.SiteB, operator string) (string, error) {
-	cfg, _, err := a.fetchSiteBShellConfig(siteB, firstNonEmpty(operator, "refund"))
-	if err == nil {
-		if path := strings.TrimSpace(cfg["refund_url"]); path != "" {
-			if !strings.HasPrefix(path, "/") {
-				path = "/" + path
+	operator = firstNonEmpty(operator, "refund")
+	normalize := func(path string) string {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return ""
+		}
+		if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+		return path
+	}
+
+	if siteBUsesSaaSCheck(siteB) {
+		cfg, _, err := a.fetchSiteBSaaSConfig(siteB, operator)
+		if err == nil {
+			if path := normalize(cfg["refund_url"]); path != "" {
+				return path, nil
 			}
+		}
+		dir := strings.Trim(strings.TrimSpace(siteB.RunDirectory), "/")
+		if dir == "" {
+			dir = model.SiteBDefaultRunDirectory
+		}
+		// 文档默认：传 dir 未显式指定时为 /<dir>/refund。
+		return "/" + dir + "/refund", nil
+	}
+
+	cfg, _, err := a.fetchSiteBShellConfig(siteB, operator)
+	if err == nil {
+		if path := normalize(cfg["refund_url"]); path != "" {
 			return path, nil
 		}
 	}
