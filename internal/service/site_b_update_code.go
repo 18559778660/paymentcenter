@@ -978,12 +978,21 @@ func postSiteBJSONWithToken(target, setupToken string, payload []byte) ([]byte, 
 
 // postSiteBJSON POST JSON 到 B 站，忽略 TLS 证书校验。
 func postSiteBJSON(target string, payload []byte) ([]byte, error) {
+	return postSiteBJSONWithAPIToken(target, "", payload)
+}
+
+// postSiteBJSONWithAPIToken POST JSON；saas 退款等场景可带 api-token（原订单 access_token）。
+func postSiteBJSONWithAPIToken(target, apiToken string, payload []byte) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(string(payload)))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "payment-center")
+	if token := strings.TrimSpace(apiToken); token != "" {
+		req.Header.Set("api-token", token)
+		req.Header.Set("Api-Token", token)
+	}
 	resp, err := siteBHTTPClient.Do(req)
 	if err != nil {
 		return nil, err

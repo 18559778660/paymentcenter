@@ -66,11 +66,18 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 	payMajor := stripeMinorToMajor(order.Amount, order.Currency)
 	payAmountText := formatShopyyPayAmount(payMajor)
 	acctCtx := a.loadRefundAccountContext(order)
-	payload, err := json.Marshal(map[string]interface{}{
+	body := map[string]interface{}{
 		"invoice":            order.ID,
 		"transaction_number": providerRef,
 		"pay_amount":         payMajor,
-	})
+	}
+	// saas 退款要求原订单 access_token（与 hop 签发一致），放 header api-token 或 JSON。
+	apiToken := ""
+	if siteBUsesSaaSCheck(siteB) {
+		apiToken = a.issueSiteBAccessToken(order.ID)
+		body["access_token"] = apiToken
+	}
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +92,12 @@ func (a *App) RefundOrder(orderID, operator string) (*model.Order, error) {
 		target, providerRef, payAmountText, strings.ToUpper(order.Currency),
 	))
 
-	respBody, err := postSiteBJSON(target, payload)
+	var respBody []byte
+	if apiToken != "" {
+		respBody, err = postSiteBJSONWithAPIToken(target, apiToken, payload)
+	} else {
+		respBody, err = postSiteBJSON(target, payload)
+	}
 	if err != nil {
 		failMsg := "退款请求失败: " + err.Error()
 		a.appendOrderLogFromOrder(order, model.OrderLogTypeFailLog, failMsg)
