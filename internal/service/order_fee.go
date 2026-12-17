@@ -98,7 +98,7 @@ func (a *App) SyncOrderFeeItem(orderID, operator string) (*OrderListItem, error)
 	return &item, nil
 }
 
-// SyncOrderFee 拉取并写入订单手续费（壳包 is_fee，失败则 PC 直查 Stripe）。
+// SyncOrderFee 拉取并写入订单手续费（壳包/saas 侧查 is_fee，失败则 PC 直查 Stripe）。
 func (a *App) SyncOrderFee(orderID, operator string) (*model.Order, error) {
 	orderID = strings.TrimSpace(orderID)
 	operator = firstNonEmpty(strings.TrimSpace(operator), "system")
@@ -128,7 +128,7 @@ func (a *App) SyncOrderFee(orderID, operator string) (*model.Order, error) {
 		return nil, err
 	}
 
-	trace := a.lookupOrderStripeFee(order, sk, pi)
+	trace := a.lookupOrderStripeFee(order, account, sk, pi, operator)
 	a.logOrderFeeSystem(order, operator, trace)
 
 	if trace.Err != nil {
@@ -184,18 +184,27 @@ type orderFeeLookupTrace struct {
 	Err      error
 }
 
-func (a *App) lookupOrderStripeFee(order *model.Order, sk, pi string) orderFeeLookupTrace {
-	// 壳包优先：新版 webhook.php is_fee 含 fee_details。
-	if siteB, err := a.resolveOrderSiteB(order); err == nil && siteB != nil && !siteBUsesSaaSCheck(siteB) {
-		trace := a.fetchSiteBStripeFee(siteB, sk, pi)
+func (a *App) lookupOrderStripeFee(order *model.Order, account *model.ChannelAccount, sk, pi, operator string) orderFeeLookupTrace {
+	operator = firstNonEmpty(strings.TrimSpace(operator), "system")
+	siteB, siteErr := a.resolveOrderSiteB(order)
+	if siteErr == nil && siteB != nil {
+		var trace orderFeeLookupTrace
+		viaLabel := ""
+		if siteBUsesSaaSCheck(siteB) {
+			// saas：④ /api/public/topwin-b/webhook + is_fee。
+			trace = a.fetchSaaSStripeFee(siteB, account, sk, pi)
+			viaLabel = "saas is_fee"
+		} else {
+			// 壳包：/{dir}/stripe/webhook.php + is_fee。
+			trace = a.fetchSiteBStripeFee(siteB, sk, pi)
+			viaLabel = "壳包is_fee"
+		}
 		if trace.Err == nil {
-			trace.Via = "壳包is_fee"
+			trace.Via = viaLabel
 			return trace
 		}
-		// 壳包失败则继续直查；先记一次壳包失败日志在 SyncOrderFee 里只记最终路径。
-		// 这里把壳包失败也落系统日志，便于排查。
-		a.appendSiteBHTTPLog(siteB, "system", model.SystemLogActionOrderFee, trace.Target, trace.Request, trace.Response,
-			"订单 "+order.ID+"：壳包is_fee失败："+trace.Err.Error()+"，改走 Stripe 直查", false)
+		a.appendSiteBHTTPLog(siteB, operator, model.SystemLogActionOrderFee, trace.Target, trace.Request, trace.Response,
+			"订单 "+order.ID+"："+viaLabel+"失败："+trace.Err.Error()+"，改走 Stripe 直查", false)
 	}
 	result, err := fetchStripePaymentIntentFee(sk, pi)
 	req, _ := json.Marshal(map[string]string{
@@ -218,7 +227,6 @@ func (a *App) lookupOrderStripeFee(order *model.Order, sk, pi string) orderFeeLo
 	} else if err != nil {
 		resp = err.Error()
 	}
-	siteB, _ := a.resolveOrderSiteB(order)
 	return orderFeeLookupTrace{
 		Result:   result,
 		Via:      "Stripe直查",
@@ -275,37 +283,94 @@ func (a *App) fetchSiteBStripeFee(siteB *model.SiteB, sk, pi string) orderFeeLoo
 		trace.Err = err
 		return trace
 	}
+	trace.Result, trace.Err = parseSiteBFeeBatchBody(respBody, "壳包")
+	return trace
+}
 
+// fetchSaaSStripeFee saas ④：POST /api/public/topwin-b/webhook，is_fee=1。
+func (a *App) fetchSaaSStripeFee(siteB *model.SiteB, account *model.ChannelAccount, sk, pi string) orderFeeLookupTrace {
+	target := siteBPublicURL(siteB.Domain, "/api/public/topwin-b/webhook")
+	token := strings.TrimSpace(siteB.SetupToken)
+	body := map[string]interface{}{
+		"payment_code":        a.resolveSaaSFeePaymentCode(siteB, account),
+		"is_fee":              1,
+		"sk_secret":           sk,
+		"transaction_numbers": []string{pi},
+	}
+	if mode := stripeSandboxMode(sk); mode != "" {
+		body["is_sandbox"] = mode
+	}
+	payload, err := json.Marshal(body)
+	trace := orderFeeLookupTrace{
+		Via:     "saas is_fee",
+		SiteB:   siteB,
+		Target:  target,
+		Request: string(payload),
+	}
+	if err != nil {
+		trace.Err = err
+		return trace
+	}
+	if token == "" {
+		trace.Err = fmt.Errorf("saas B 未填写接入凭证")
+		return trace
+	}
+	respBody, err := postSiteBJSONWithToken(target, token, payload)
+	trace.Response = string(respBody)
+	if err != nil {
+		trace.Err = err
+		return trace
+	}
+	trace.Result, trace.Err = parseSiteBFeeBatchBody(respBody, "saas")
+	return trace
+}
+
+func (a *App) resolveSaaSFeePaymentCode(siteB *model.SiteB, account *model.ChannelAccount) string {
+	if account != nil {
+		if channel, err := a.store.GetChannelByID(account.ChannelID); err == nil && channel != nil {
+			if ident := channelPayQueryIdent(channel.Name, channel.PayCode); ident != "" {
+				return ident
+			}
+		}
+	}
+	if siteB != nil && siteB.PlatformID > 0 {
+		if platform, err := a.store.GetPlatformByID(siteB.PlatformID); err == nil && platform != nil {
+			if code, err := a.saasPaymentCode(siteB, platform); err == nil && strings.TrimSpace(code) != "" {
+				return strings.TrimSpace(code)
+			}
+			if fallback := strings.ToLower(strings.TrimSpace(platform.Code)); fallback != "" {
+				return fallback
+			}
+		}
+	}
+	return "stripe"
+}
+
+func parseSiteBFeeBatchBody(respBody []byte, via string) (*stripeFeeResult, error) {
 	var raw siteBFeeBatchResponse
 	if err := json.Unmarshal(respBody, &raw); err != nil {
-		trace.Err = fmt.Errorf("返回不是 JSON")
-		return trace
+		return nil, fmt.Errorf("返回不是 JSON")
 	}
 	code, _ := parseFlexibleInt(raw.Code)
 	if code != 1 || len(raw.List) == 0 {
-		trace.Err = fmt.Errorf("壳包查手续费失败: %s", firstNonEmpty(strings.TrimSpace(raw.Msg), truncateNotifyBody(respBody)))
-		return trace
+		return nil, fmt.Errorf("%s查手续费失败: %s", via, firstNonEmpty(strings.TrimSpace(raw.Msg), truncateNotifyBody(respBody)))
 	}
 	item := raw.List[0]
 	status := strings.ToLower(strings.TrimSpace(item.Status))
 	switch status {
 	case "pending":
-		trace.Result = &stripeFeeResult{Pending: true}
-		return trace
+		return &stripeFeeResult{Pending: true}, nil
 	case "success":
 		// ok
 	default:
-		trace.Err = fmt.Errorf("%s", firstNonEmpty(strings.TrimSpace(item.Msg), status))
-		return trace
+		return nil, fmt.Errorf("%s", firstNonEmpty(strings.TrimSpace(item.Msg), status))
 	}
 	if len(item.Data) == 0 || string(item.Data) == "null" {
-		trace.Err = fmt.Errorf("壳包未返回手续费 data")
-		return trace
+		return nil, fmt.Errorf("%s未返回手续费 data", via)
 	}
 	var data siteBFeeData
 	if err := json.Unmarshal(item.Data, &data); err != nil {
-		trace.Err = fmt.Errorf("解析手续费 data 失败")
-		return trace
+		return nil, fmt.Errorf("解析手续费 data 失败")
 	}
 	feeCurrency := strings.ToUpper(strings.TrimSpace(data.FeeCurrency))
 	if feeCurrency == "" {
@@ -313,21 +378,17 @@ func (a *App) fetchSiteBStripeFee(siteB *model.SiteB, sk, pi string) orderFeeLoo
 	}
 	feeMajor, err := parseFlexibleFloat(data.Fee)
 	if err != nil {
-		trace.Err = fmt.Errorf("解析 fee 失败")
-		return trace
+		return nil, fmt.Errorf("解析 fee 失败")
 	}
 	feeMinor, err := majorAmountToStripeMinor(feeMajor, feeCurrency)
 	if err != nil {
-		trace.Err = err
-		return trace
+		return nil, err
 	}
-	detailsJSON := normalizeFeeDetailsJSON(data.FeeDetails, feeCurrency)
-	trace.Result = &stripeFeeResult{
+	return &stripeFeeResult{
 		Fee:         feeMinor,
 		FeeCurrency: feeCurrency,
-		DetailsJSON: detailsJSON,
-	}
-	return trace
+		DetailsJSON: normalizeFeeDetailsJSON(data.FeeDetails, feeCurrency),
+	}, nil
 }
 
 func fetchStripePaymentIntentFee(secretKey, piID string) (*stripeFeeResult, error) {
