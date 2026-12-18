@@ -27,7 +27,7 @@ func (a *App) validateGatewayMerchant(secretKey string) (*model.Merchant, error)
 }
 
 // validateGatewaySiteA 校验 A 站。Api-Token 已解析为商户；domain 来自 /pay 的 domain。
-// 商户为自动审核时：已有站点只校验归属，没有则按 shopyy 已审核写入 A 站表。
+// 商户为自动审核时：已有站点只校验归属，没有则按域名推断框架写入已审核 A 站。
 func (a *App) validateGatewaySiteA(merchant *model.Merchant, merchantSite string) (string, error) {
 	siteDomain, err := normalizeSiteADomain(merchantSite)
 	if err != nil {
@@ -61,7 +61,8 @@ func (a *App) validateGatewaySiteA(merchant *model.Merchant, merchantSite string
 	return siteDomain, nil
 }
 
-// autoRegisterAuditedSiteA 自动审核商户首次支付时录入 A 站，框架固定 shopyy。
+// autoRegisterAuditedSiteA 自动审核商户首次支付时录入 A 站。
+// unicepay.com 后缀记为 saas，其余默认 shopyy。
 func (a *App) autoRegisterAuditedSiteA(merchant *model.Merchant, domain string) error {
 	operator := strings.TrimSpace(merchant.Account)
 	if operator == "" {
@@ -70,7 +71,7 @@ func (a *App) autoRegisterAuditedSiteA(merchant *model.Merchant, domain string) 
 	item := &model.SiteA{
 		MerchantID: merchant.ID,
 		Domain:     domain,
-		Framework:  model.SiteAFrameworkShopyy,
+		Framework:  autoRegisterSiteAFramework(domain),
 		Status:     model.SiteAStatusAudited,
 		CreatedBy:  operator,
 		UpdatedBy:  operator,
@@ -85,6 +86,14 @@ func (a *App) autoRegisterAuditedSiteA(merchant *model.Merchant, domain string) 
 		}
 	}
 	return nil
+}
+
+func autoRegisterSiteAFramework(domain string) string {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	if domain == "unicepay.com" || strings.HasSuffix(domain, ".unicepay.com") {
+		return model.SiteAFrameworkSaaS
+	}
+	return model.SiteAFrameworkShopyy
 }
 
 // validateGatewayChannel 校验通道与平台是否可用。
