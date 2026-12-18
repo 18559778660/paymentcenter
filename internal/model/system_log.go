@@ -7,10 +7,11 @@ const (
 	SystemLogActionSaaSWebhook  = "saas_webhook"
 	SystemLogActionShellDeploy  = "shell_deploy"
 	SystemLogActionShellWebhook = "shell_webhook"
-	SystemLogActionGatewayPay   = "gateway_pay"
-	SystemLogActionGatewayHop   = "gateway_hop"
-	SystemLogActionOrderRefund  = "order_refund"
-	SystemLogActionOrderFee     = "order_fee"
+	SystemLogActionGatewayPay     = "gateway_pay"
+	SystemLogActionGatewayHop     = "gateway_hop"
+	SystemLogActionSiteAAutoAudit = "site_a_auto_audit"
+	SystemLogActionOrderRefund    = "order_refund"
+	SystemLogActionOrderFee       = "order_fee"
 	SystemLogKindUpdateCode     = "update_code"
 	SystemLogKindGatewayPay     = "gateway_pay"
 	SystemLogKindOrderRefund    = "order_refund"
@@ -29,7 +30,7 @@ func SystemLogActionsByKind(kind string) []string {
 			SystemLogActionShellWebhook,
 		}
 	case SystemLogKindGatewayPay:
-		return []string{SystemLogActionGatewayPay, SystemLogActionGatewayHop}
+		return []string{SystemLogActionGatewayPay, SystemLogActionGatewayHop, SystemLogActionSiteAAutoAudit}
 	case SystemLogKindOrderRefund:
 		return []string{SystemLogActionOrderRefund}
 	case SystemLogKindOrderFee:

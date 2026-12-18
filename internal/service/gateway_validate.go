@@ -1,7 +1,9 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"paymentcenter/internal/model"
@@ -68,23 +70,73 @@ func (a *App) autoRegisterAuditedSiteA(merchant *model.Merchant, domain string) 
 	if operator == "" {
 		operator = "gateway"
 	}
+	framework := autoRegisterSiteAFramework(domain)
 	item := &model.SiteA{
 		MerchantID: merchant.ID,
 		Domain:     domain,
-		Framework:  autoRegisterSiteAFramework(domain),
+		Framework:  framework,
 		Status:     model.SiteAStatusAudited,
 		CreatedBy:  operator,
 		UpdatedBy:  operator,
 	}
+	reqBody, _ := json.Marshal(map[string]interface{}{
+		"merchant_id": merchant.ID,
+		"merchant":    firstNonEmpty(strings.TrimSpace(merchant.Account), fmt.Sprintf("#%d", merchant.ID)),
+		"domain":      domain,
+		"framework":   framework,
+		"status":      model.SiteAStatusAudited,
+	})
 	if err := a.store.CreateSiteA(item); err != nil {
 		exist, findErr := a.store.FindSiteAByDomain(domain)
 		if findErr != nil {
+			a.appendSystemLog(&model.SystemLog{
+				Action:    model.SystemLogActionSiteAAutoAudit,
+				OK:        false,
+				Domain:    domain,
+				Target:    "site_as",
+				Request:   string(reqBody),
+				Response:  err.Error(),
+				Message:   "A站自动审核录入失败：" + err.Error(),
+				CreatedBy: operator,
+			})
 			return err
 		}
 		if exist.MerchantID != merchant.ID {
+			a.appendSystemLog(&model.SystemLog{
+				Action:    model.SystemLogActionSiteAAutoAudit,
+				OK:        false,
+				Domain:    domain,
+				Target:    "site_as",
+				Request:   string(reqBody),
+				Response:  fmt.Sprintf(`{"exist_merchant_id":%d}`, exist.MerchantID),
+				Message:   "A站自动审核录入失败：域名已归属其他商户",
+				CreatedBy: operator,
+			})
 			return ErrGatewaySiteInvalid
 		}
+		// 并发下已由本商户写入，视为成功，不重复记成功日志也可；记一条便于排查。
+		a.appendSystemLog(&model.SystemLog{
+			Action:    model.SystemLogActionSiteAAutoAudit,
+			OK:        true,
+			Domain:    domain,
+			Target:    "site_as",
+			Request:   string(reqBody),
+			Response:  fmt.Sprintf(`{"id":%d,"framework":%q,"status":%q,"existed":true}`, exist.ID, exist.Framework, exist.Status),
+			Message:   fmt.Sprintf("A站已存在，跳过新建：%s（%s）", domain, exist.Framework),
+			CreatedBy: operator,
+		})
+		return nil
 	}
+	a.appendSystemLog(&model.SystemLog{
+		Action:    model.SystemLogActionSiteAAutoAudit,
+		OK:        true,
+		Domain:    domain,
+		Target:    "site_as",
+		Request:   string(reqBody),
+		Response:  fmt.Sprintf(`{"id":%d,"framework":%q,"status":%q}`, item.ID, framework, model.SiteAStatusAudited),
+		Message:   fmt.Sprintf("A站自动审核已录入：%s（%s）", domain, framework),
+		CreatedBy: operator,
+	})
 	return nil
 }
 
