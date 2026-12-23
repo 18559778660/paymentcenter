@@ -354,3 +354,31 @@ CREATE TABLE IF NOT EXISTS stripe_word_banks (
   UNIQUE KEY idx_stripe_word_banks_name (name),
   KEY idx_stripe_word_banks_config_item (config_item)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Stripe单词库';
+
+CREATE TABLE IF NOT EXISTS logistics_orders (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  merchant_id BIGINT UNSIGNED NOT NULL COMMENT '导入时选择的商户',
+  serial_no VARCHAR(128) NOT NULL DEFAULT '' COMMENT '模板流水号',
+  order_no VARCHAR(128) NOT NULL COMMENT '模板订单号',
+  tracking_no VARCHAR(128) NOT NULL COMMENT '模板物流单号',
+  carrier VARCHAR(255) NOT NULL DEFAULT '' COMMENT '模板物流公司',
+  carrier_code VARCHAR(64) NOT NULL DEFAULT '' COMMENT '模板物流公司编码',
+  payment_order_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT '匹配到的支付中心订单',
+  channel_account_id BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '匹配订单的收款通道账号',
+  email VARCHAR(191) NOT NULL DEFAULT '' COMMENT '匹配订单的客户邮箱',
+  paid_at DATETIME NULL COMMENT '匹配订单的支付时间',
+  status VARCHAR(32) NOT NULL DEFAULT 'pending' COMMENT 'pending success failed cancelled',
+  created_by VARCHAR(64) NOT NULL DEFAULT '' COMMENT '创建人',
+  updated_by VARCHAR(64) NOT NULL DEFAULT '' COMMENT '更新人',
+  created_at DATETIME NULL COMMENT '导入时间',
+  updated_at DATETIME NULL COMMENT '更新时间',
+  PRIMARY KEY (id),
+  KEY idx_logistics_orders_merchant_id (merchant_id),
+  KEY idx_logistics_orders_serial_no (serial_no),
+  KEY idx_logistics_orders_order_no (order_no),
+  KEY idx_logistics_orders_tracking_no (tracking_no),
+  KEY idx_logistics_orders_payment_order_id (payment_order_id),
+  KEY idx_logistics_orders_channel_account_id (channel_account_id),
+  KEY idx_logistics_orders_status (status),
+  KEY idx_logistics_orders_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='物流单';

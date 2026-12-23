@@ -138,6 +138,10 @@ type Store interface {
 	CreateSystemLog(item *model.SystemLog) error
 	ListSystemLogs(filter store.SystemLogListFilter) ([]model.SystemLog, error)
 	DeleteSystemLogsBefore(before time.Time) error
+	CreateLogisticsOrders(items []model.LogisticsOrder) error
+	ListLogisticsOrders(filter store.LogisticsOrderListFilter) ([]model.LogisticsOrder, error)
+	UpdateLogisticsOrderStatus(ids []uint, status, operator string) (int64, error)
+	FindMerchantOrdersForLogistics(merchantID uint, merchantOrders, orderIDs, providerRefs []string, sns []uint) ([]model.Order, error)
 }
 
 // App 业务层入口。各业务方法拆在同包的 auth.go / menu.go / order.go / seed.go。

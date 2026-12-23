@@ -45,6 +45,7 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 		&model.ChannelGroupMember{},
 		&model.StripeWordBank{},
 		&model.SystemLog{},
+		&model.LogisticsOrder{},
 	); err != nil {
 		return nil, err
 	}

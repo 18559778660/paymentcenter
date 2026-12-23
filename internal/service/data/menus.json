@@ -177,6 +177,32 @@
     ]
   },
   {
+    "name": "Logistics",
+    "title": "物流管理",
+    "path": "/logistics",
+    "icon": "lucide:truck",
+    "type": 0,
+    "sort": 70,
+    "meta": {
+      "hideChildrenInMenu": true
+    },
+    "children": [
+      {
+        "name": "LogisticsOrder",
+        "title": "物流管理",
+        "path": "/logistics/order",
+        "component": "/logistics/order/index",
+        "icon": "lucide:package",
+        "authCode": "logistics:order",
+        "type": 1,
+        "sort": 1,
+        "meta": {
+          "hideInMenu": true
+        }
+      }
+    ]
+  },
+  {
     "name": "Site",
     "title": "站点管理",
     "path": "/site",

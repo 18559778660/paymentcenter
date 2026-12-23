@@ -22,49 +22,50 @@ type CreateOrderResponse struct {
 
 // OrderListItem 管理端订单列表项（兼容预留列 + 当前 payment_orders 字段）。
 type OrderListItem struct {
-	ID               string `json:"id"` // 支付中心单号 pc_…，业务主键，列表不单独展示
-	SN               uint   `json:"sn"` // 列表「ID」：数字自增序号
-	MerchantID       uint   `json:"merchantId"`
-	MerchantName     string `json:"merchantName"`
-	MerchantOrder    string `json:"merchantOrder"` // 列表「订单号」：商家/A站单号，不是 pc_
-	MerchantSite     string `json:"merchantSite"`
-	ProviderRef      string `json:"providerRef"`
-	SiteBID          uint   `json:"siteBId"`
-	SiteB            string `json:"siteB"`
-	Channel          string `json:"channel"`
-	ChannelAccountID uint   `json:"channelAccountId"`
-	AccountName      string `json:"accountName"`
-	Provider         string `json:"provider"`
-	Amount           int64  `json:"amount"`
-	Currency         string `json:"currency"`
-	SiteAmount       string `json:"siteAmount"`
-	TradeAmount      string `json:"tradeAmount"`
+	ID               string               `json:"id"` // 支付中心单号 pc_…，业务主键，列表不单独展示
+	SN               uint                 `json:"sn"` // 列表「ID」：数字自增序号
+	MerchantID       uint                 `json:"merchantId"`
+	MerchantName     string               `json:"merchantName"`
+	MerchantOrder    string               `json:"merchantOrder"` // 列表「订单号」：商家/A站单号，不是 pc_
+	MerchantSite     string               `json:"merchantSite"`
+	ProviderRef      string               `json:"providerRef"`
+	SiteBID          uint                 `json:"siteBId"`
+	SiteB            string               `json:"siteB"`
+	Channel          string               `json:"channel"`
+	ChannelAccountID uint                 `json:"channelAccountId"`
+	AccountName      string               `json:"accountName"`
+	AccountDisplay   string               `json:"accountDisplay"` // 启用/禁用-账号-B站域名
+	Provider         string               `json:"provider"`
+	Amount           int64                `json:"amount"`
+	Currency         string               `json:"currency"`
+	SiteAmount       string               `json:"siteAmount"`
+	TradeAmount      string               `json:"tradeAmount"`
 	Fee              string               `json:"fee"`
 	FeeAmount        int64                `json:"feeAmount"`
 	FeeCurrency      string               `json:"feeCurrency"`
 	FeeDetails       []OrderFeeDetailItem `json:"feeDetails"`
 	UsdDiff          string               `json:"usdDiff"`
-	SettleRate       int    `json:"settleRate"`
-	SettleAmount     string `json:"settleAmount"`
-	Status           string `json:"status"`
-	ErrorMessage     string `json:"errorMessage,omitempty"`
-	CustomerName     string `json:"customerName"`
-	CustomerEmail    string `json:"customerEmail"`
-	CustomerPhone    string `json:"customerPhone"`
-	CustomerIP       string `json:"customerIp"`
-	BillCountry      string `json:"billCountry"`
-	BillState        string `json:"billState"`
-	BillCity         string `json:"billCity"`
-	BillZip          string `json:"billZip"`
-	BillAddress      string `json:"billAddress"`
-	ShipCountry      string `json:"shipCountry"`
-	ShipState        string `json:"shipState"`
-	ShipCity         string `json:"shipCity"`
-	ShipZip          string `json:"shipZip"`
-	ShipAddress      string `json:"shipAddress"`
-	OrderGoods       string `json:"orderGoods,omitempty"`
-	CreatedAt        string `json:"createdAt"`
-	UpdatedAt        string `json:"updatedAt"`
+	SettleRate       int                  `json:"settleRate"`
+	SettleAmount     string               `json:"settleAmount"`
+	Status           string               `json:"status"`
+	ErrorMessage     string               `json:"errorMessage,omitempty"`
+	CustomerName     string               `json:"customerName"`
+	CustomerEmail    string               `json:"customerEmail"`
+	CustomerPhone    string               `json:"customerPhone"`
+	CustomerIP       string               `json:"customerIp"`
+	BillCountry      string               `json:"billCountry"`
+	BillState        string               `json:"billState"`
+	BillCity         string               `json:"billCity"`
+	BillZip          string               `json:"billZip"`
+	BillAddress      string               `json:"billAddress"`
+	ShipCountry      string               `json:"shipCountry"`
+	ShipState        string               `json:"shipState"`
+	ShipCity         string               `json:"shipCity"`
+	ShipZip          string               `json:"shipZip"`
+	ShipAddress      string               `json:"shipAddress"`
+	OrderGoods       string               `json:"orderGoods,omitempty"`
+	CreatedAt        string               `json:"createdAt"`
+	UpdatedAt        string               `json:"updatedAt"`
 }
 
 // GetOrder 按支付中心订单号查询一笔订单。
@@ -141,12 +142,20 @@ func (a *App) ListOrders(q OrderListQuery) ([]OrderListItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	siteBDomains, err := a.loadAccountSiteBDomains(accountMap)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]OrderListItem, 0, len(orders))
 	for _, order := range orders {
 		if order == nil {
 			continue
 		}
-		out = append(out, toOrderListItem(order, merchantNames, accountMap))
+		item := toOrderListItem(order, merchantNames, accountMap)
+		if account, ok := accountMap[order.ChannelAccountID]; ok && strings.TrimSpace(order.SiteB) == "" {
+			item.AccountDisplay = channelAccountDisplay(account, siteBDomains[account.SiteBID])
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -393,7 +402,9 @@ func toOrderListItem(
 ) OrderListItem {
 	amountText := formatOrderAmount(order.Amount, order.Currency)
 	accountName := ""
+	accountDisplay := ""
 	if account, ok := accountMap[order.ChannelAccountID]; ok {
+		accountDisplay = channelAccountDisplay(account, order.SiteB)
 		accountName = strings.TrimSpace(account.AccountNo)
 		if alias := strings.TrimSpace(account.Alias); alias != "" {
 			if accountName == "" {
@@ -420,6 +431,7 @@ func toOrderListItem(
 		Channel:          order.Channel,
 		ChannelAccountID: order.ChannelAccountID,
 		AccountName:      accountName,
+		AccountDisplay:   accountDisplay,
 		Provider:         order.Provider,
 		Amount:           order.Amount,
 		Currency:         order.Currency,

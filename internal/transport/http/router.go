@@ -43,6 +43,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 	orderLogController := controller.NewOrderLogController(app)
 	systemLogController := controller.NewSystemLogController(app)
 	dashboardController := controller.NewDashboardController(app)
+	logisticsController := controller.NewLogisticsController(app)
 
 	api := r.Group("/api")
 	{
@@ -180,6 +181,12 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			authed.POST("/orders/:id/failed", orderController.MarkFailed)
 			authed.POST("/orders/:id/refund", orderController.Refund)
 			authed.POST("/orders/:id/sync-fee", orderController.SyncFee)
+
+			// 物流管理
+			authed.GET("/logistics-orders", logisticsController.List)
+			authed.POST("/logistics-orders/import", logisticsController.Import)
+			authed.POST("/logistics-orders/resubmit", logisticsController.Resubmit)
+			authed.POST("/logistics-orders/cancel", logisticsController.Cancel)
 
 			// 订单日志
 			authed.GET("/order-logs", orderLogController.List)
