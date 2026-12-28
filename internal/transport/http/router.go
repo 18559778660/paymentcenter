@@ -185,6 +185,12 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			// 订单日志
 			authed.GET("/order-logs", orderLogController.List)
 			authed.GET("/system-logs", systemLogController.List)
+
+			// 物流管理
+			authed.GET("/logistics-orders", logisticsController.List)
+			authed.POST("/logistics-orders/import", logisticsController.Import)
+			authed.POST("/logistics-orders/resubmit", logisticsController.Resubmit)
+			authed.POST("/logistics-orders/cancel", logisticsController.Cancel)
 		}
 	}
 
