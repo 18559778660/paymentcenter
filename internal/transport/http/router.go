@@ -44,6 +44,7 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 	systemLogController := controller.NewSystemLogController(app)
 	dashboardController := controller.NewDashboardController(app)
 	logisticsController := controller.NewLogisticsController(app)
+	emailController := controller.NewEmailController(app)
 
 	api := r.Group("/api")
 	{
@@ -191,6 +192,20 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			authed.POST("/logistics-orders/import", logisticsController.Import)
 			authed.POST("/logistics-orders/resubmit", logisticsController.Resubmit)
 			authed.POST("/logistics-orders/cancel", logisticsController.Cancel)
+
+			// 邮件管理
+			authed.GET("/email/servers", emailController.ListServers)
+			authed.POST("/email/servers", emailController.CreateServer)
+			authed.PUT("/email/servers/:id", emailController.UpdateServer)
+			authed.PUT("/email/servers/:id/status", emailController.SetServerEnabled)
+			authed.DELETE("/email/servers/:id", emailController.DeleteServer)
+			authed.POST("/email/servers/:id/test", emailController.TestServer)
+			authed.GET("/email/templates", emailController.ListTemplates)
+			authed.POST("/email/templates", emailController.CreateTemplate)
+			authed.PUT("/email/templates/:id", emailController.UpdateTemplate)
+			authed.PUT("/email/templates/:id/status", emailController.SetTemplateEnabled)
+			authed.DELETE("/email/templates/:id", emailController.DeleteTemplate)
+			authed.GET("/email/records", emailController.ListRecords)
 		}
 	}
 

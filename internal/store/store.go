@@ -46,6 +46,9 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 		&model.StripeWordBank{},
 		&model.SystemLog{},
 		&model.LogisticsOrder{},
+		&model.EmailServer{},
+		&model.EmailTemplate{},
+		&model.EmailSendRecord{},
 	); err != nil {
 		return nil, err
 	}
@@ -56,6 +59,9 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 		return nil, err
 	}
 	if err := ensurePaymentOrderCustomerLimitIndex(db); err != nil {
+		return nil, err
+	}
+	if err := db.Exec("DROP TABLE IF EXISTS email_settings").Error; err != nil {
 		return nil, err
 	}
 	return &MySQLStore{db: db}, nil

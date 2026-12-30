@@ -106,6 +106,9 @@ func (a *App) SeedRBAC(adminUsername, adminPassword string) error {
 	if err := a.ensureStripeWordBankDirectories(); err != nil {
 		return err
 	}
+	if err := a.EnsureEmailDefaults(); err != nil {
+		return err
+	}
 
 	if adminUsername == "" || adminPassword == "" {
 		return nil

@@ -316,6 +316,7 @@ func (a *App) MarkPaid(id, providerRef string) (*model.Order, error) {
 		return nil, err
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "人工标记订单已支付")
+	a.scheduleMerchantConfirmEmail(order.ID)
 	return order, nil
 }
 

@@ -30,8 +30,8 @@ type stripeWebhookEventThin struct {
 
 // stripeCheckoutSessionEventTypes 需要处理的 Checkout Session 事件。
 var stripeCheckoutSessionEventTypes = map[string]struct{}{
-	"checkout.session.completed":           {},
-	"checkout.session.expired":             {},
+	"checkout.session.completed":            {},
+	"checkout.session.expired":              {},
 	"checkout.session.async_payment_failed": {},
 }
 
@@ -140,6 +140,7 @@ func (a *App) applyStripeCheckoutPaid(order *model.Order, account *model.Channel
 		return err
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "Stripe webhook 验签成功，订单标记已支付")
+	a.scheduleMerchantConfirmEmail(order.ID)
 	if order.Fee <= 0 {
 		a.scheduleStripeFeeBackfill(order.ID, order.ChannelAccountID, sessionID)
 	}

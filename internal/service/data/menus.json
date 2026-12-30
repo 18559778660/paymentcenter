@@ -247,6 +247,46 @@
     ]
   },
   {
+    "name": "Email",
+    "title": "邮件管理",
+    "path": "/email",
+    "icon": "lucide:mail",
+    "type": 0,
+    "sort": 100,
+    "children": [
+      {
+        "name": "EmailTemplate",
+        "title": "邮件模板",
+        "path": "/email/template",
+        "component": "/email/template/index",
+        "icon": "lucide:file-text",
+        "authCode": "email:template",
+        "type": 1,
+        "sort": 1
+      },
+      {
+        "name": "EmailRecord",
+        "title": "发送记录",
+        "path": "/email/record",
+        "component": "/email/record/index",
+        "icon": "lucide:send",
+        "authCode": "email:record",
+        "type": 1,
+        "sort": 2
+      },
+      {
+        "name": "EmailConfig",
+        "title": "邮件配置",
+        "path": "/email/config",
+        "component": "/email/config/index",
+        "icon": "lucide:settings-2",
+        "authCode": "email:config",
+        "type": 1,
+        "sort": 3
+      }
+    ]
+  },
+  {
     "name": "Permission",
     "title": "权限管理",
     "path": "/permission",

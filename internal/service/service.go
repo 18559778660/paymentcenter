@@ -142,6 +142,25 @@ type Store interface {
 	ListLogisticsOrders(filter store.LogisticsOrderListFilter) ([]model.LogisticsOrder, error)
 	UpdateLogisticsOrderStatus(ids []uint, status, operator string) (int64, error)
 	FindMerchantOrdersForLogistics(merchantID uint, merchantOrders, orderIDs, providerRefs []string, sns []uint) ([]model.Order, error)
+	CountEmailServers() (int64, error)
+	CreateEmailServer(item *model.EmailServer) error
+	SaveEmailServer(item *model.EmailServer) error
+	GetEmailServerByID(id uint) (*model.EmailServer, error)
+	ListEmailServers() ([]model.EmailServer, error)
+	ListEnabledEmailServers() ([]model.EmailServer, error)
+	DeleteEmailServer(id uint) error
+	CountEmailTemplates() (int64, error)
+	CreateEmailTemplate(item *model.EmailTemplate) error
+	SaveEmailTemplate(item *model.EmailTemplate) error
+	DeleteEmailTemplate(id uint) error
+	GetEmailTemplateByID(id uint) (*model.EmailTemplate, error)
+	FindEmailTemplateByCode(code string) (*model.EmailTemplate, error)
+	ListEmailTemplates() ([]model.EmailTemplate, error)
+	ListEnabledEmailTemplates() ([]model.EmailTemplate, error)
+	CreateEmailSendRecord(item *model.EmailSendRecord) error
+	HasSuccessfulEmailSend(orderID, templateCode string) (bool, error)
+	HasSuccessfulOrderEmail(orderID string) (bool, error)
+	ListEmailSendRecords(filter store.EmailSendRecordFilter) ([]model.EmailSendRecord, error)
 }
 
 // App 业务层入口。各业务方法拆在同包的 auth.go / menu.go / order.go / seed.go。

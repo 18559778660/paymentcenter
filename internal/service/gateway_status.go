@@ -96,6 +96,9 @@ func (a *App) SiteBOrderStatusUpdate(token, orderJSON string) (SiteBOrderStatusU
 	if order.Status == model.OrderStatusPaid && order.Fee <= 0 {
 		a.scheduleOrderFeeBackfill(order.ID)
 	}
+	if changed && order.Status == model.OrderStatusPaid {
+		a.scheduleMerchantConfirmEmail(order.ID)
+	}
 
 	return SiteBOrderStatusUpdateResult{
 		RedirectNext: siteBRedirectNext(order, siteBStatus),
