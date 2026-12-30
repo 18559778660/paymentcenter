@@ -424,6 +424,10 @@ func (a *App) sendMerchantConfirmEmail(orderID string) {
 	if err != nil || order == nil || order.Status != model.OrderStatusPaid {
 		return
 	}
+	if order.Held {
+		a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "扣单订单未发送确认邮件")
+		return
+	}
 	if order.MerchantID == 0 {
 		return
 	}

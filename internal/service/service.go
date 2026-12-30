@@ -11,6 +11,7 @@ import (
 // Store 数据访问接口。service 只依赖这个抽象，不直接碰数据库。
 type Store interface {
 	SaveOrder(order *model.Order) error
+	SavePaidOrderWithHold(order *model.Order) (int64, error)
 	GetOrder(id string) (*model.Order, error)
 	ListOrders(filter store.OrderListFilter) ([]*model.Order, error)
 	CountPendingOrdersByAccount(accountID uint, olderThan time.Time) (int64, error)

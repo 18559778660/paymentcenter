@@ -136,7 +136,7 @@ func (a *App) applyStripeCheckoutPaid(order *model.Order, account *model.Channel
 	}
 	order.ErrorMessage = ""
 	order.UpdatedAt = time.Now().UTC()
-	if err := a.store.SaveOrder(order); err != nil {
+	if err := a.savePaidOrderWithHold(order); err != nil {
 		return err
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "Stripe webhook 验签成功，订单标记已支付")

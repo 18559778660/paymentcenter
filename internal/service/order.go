@@ -48,6 +48,8 @@ type OrderListItem struct {
 	SettleRate       int                  `json:"settleRate"`
 	SettleAmount     string               `json:"settleAmount"`
 	Status           string               `json:"status"`
+	Held             bool                 `json:"held"`
+	HoldRate         int                  `json:"holdRate"`
 	ErrorMessage     string               `json:"errorMessage,omitempty"`
 	CustomerName     string               `json:"customerName"`
 	CustomerEmail    string               `json:"customerEmail"`
@@ -94,6 +96,7 @@ type OrderListQuery struct {
 	MerchantOrder    string
 	MerchantSite     string
 	Status           string
+	HeldOnly         bool
 	Provider         string
 	ChannelAccountID uint
 	SiteB            string
@@ -120,6 +123,7 @@ func (a *App) ListOrders(q OrderListQuery) ([]OrderListItem, error) {
 		MerchantOrder:    strings.TrimSpace(q.MerchantOrder),
 		MerchantSite:     strings.TrimSpace(q.MerchantSite),
 		Status:           strings.TrimSpace(q.Status),
+		HeldOnly:         q.HeldOnly,
 		Provider:         strings.TrimSpace(q.Provider),
 		ChannelAccountID: q.ChannelAccountID,
 		SiteB:            strings.TrimSpace(q.SiteB),
@@ -309,15 +313,32 @@ func (a *App) MarkPaid(id, providerRef string) (*model.Order, error) {
 	if err != nil {
 		return nil, err
 	}
+	alreadyPaid := order.Status == model.OrderStatusPaid
 	order.Status = model.OrderStatusPaid
 	order.ProviderRef = providerRef
 	order.UpdatedAt = time.Now().UTC()
-	if err := a.store.SaveOrder(order); err != nil {
+	if alreadyPaid {
+		if err := a.store.SaveOrder(order); err != nil {
+			return nil, err
+		}
+	} else if err := a.savePaidOrderWithHold(order); err != nil {
 		return nil, err
 	}
 	a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, "人工标记订单已支付")
 	a.scheduleMerchantConfirmEmail(order.ID)
 	return order, nil
+}
+
+// savePaidOrderWithHold 保存首次已支付订单，并按商户扣单值决定是否扣单。
+func (a *App) savePaidOrderWithHold(order *model.Order) error {
+	successIndex, err := a.store.SavePaidOrderWithHold(order)
+	if err != nil {
+		return err
+	}
+	if order.Held {
+		a.appendOrderLogFromOrder(order, model.OrderLogTypeRecord, fmt.Sprintf("扣单：该商户扣单为 %d，第 %d 笔成功订单对 A 站显示失败", order.HoldRate, successIndex))
+	}
+	return nil
 }
 
 // MarkFailed 把订单标记为失败。
@@ -446,6 +467,8 @@ func toOrderListItem(
 		SettleRate:       order.SettleRate,
 		SettleAmount:     formatOrderSettleAmount(order),
 		Status:           string(order.Status),
+		Held:             order.Held,
+		HoldRate:         order.HoldRate,
 		ErrorMessage:     order.ErrorMessage,
 		CustomerName:     order.CustomerName,
 		CustomerEmail:    order.CustomerEmail,

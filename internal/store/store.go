@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"paymentcenter/internal/model"
 )
@@ -166,6 +167,50 @@ func (s *MySQLStore) SaveOrder(order *model.Order) error {
 	return s.db.Save(order).Error
 }
 
+// SavePaidOrderWithHold 在商户维度加锁后判断扣单并保存已支付订单。
+// 成功序号按该商户已支付/退款中/已退款订单计数，当前单计入后若能被扣单值整除则标记扣单。
+func (s *MySQLStore) SavePaidOrderWithHold(order *model.Order) (int64, error) {
+	if order == nil {
+		return 0, fmt.Errorf("order is nil")
+	}
+	var successIndex int64
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		order.Held = false
+		order.HoldRate = 0
+		if order.MerchantID > 0 && order.Status == model.OrderStatusPaid {
+			var merchant model.Merchant
+			lockTx := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id = ?", order.MerchantID).
+				Limit(1).
+				Find(&merchant)
+			if lockTx.Error != nil {
+				return lockTx.Error
+			}
+			if lockTx.RowsAffected > 0 && merchant.HoldRate > 0 {
+				if err := tx.Model(&model.Order{}).
+					Where("merchant_id = ? AND id <> ? AND status IN ?", order.MerchantID, order.ID, []model.OrderStatus{
+						model.OrderStatusPaid,
+						model.OrderStatusRefunding,
+						model.OrderStatusRefunded,
+					}).
+					Count(&successIndex).Error; err != nil {
+					return err
+				}
+				successIndex++
+				if successIndex%int64(merchant.HoldRate) == 0 {
+					order.Held = true
+					order.HoldRate = merchant.HoldRate
+				}
+			}
+		}
+		if order.SN == 0 {
+			return tx.Omit("sn").Save(order).Error
+		}
+		return tx.Save(order).Error
+	})
+	return successIndex, err
+}
+
 // GetOrder 按支付中心订单号查询一笔订单。
 func (s *MySQLStore) GetOrder(id string) (*model.Order, error) {
 	var order model.Order
@@ -216,6 +261,9 @@ func (s *MySQLStore) ListOrders(filter OrderListFilter) ([]*model.Order, error) 
 	if filter.Status != "" {
 		q = q.Where("status = ?", filter.Status)
 	}
+	if filter.HeldOnly {
+		q = q.Where("held = ?", true)
+	}
 	if filter.Provider != "" {
 		q = q.Where("LOWER(provider) = ?", strings.ToLower(filter.Provider))
 	}
@@ -264,6 +312,7 @@ type OrderListFilter struct {
 	MerchantOrder    string
 	MerchantSite     string
 	Status           string
+	HeldOnly         bool
 	Provider         string
 	ChannelAccountID uint
 	SiteB            string

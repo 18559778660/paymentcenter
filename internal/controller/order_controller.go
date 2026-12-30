@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -58,6 +59,7 @@ func parseOrderListQuery(c *gin.Context) (service.OrderListQuery, error) {
 	q.MerchantOrder = c.Query("orderNo")
 	q.MerchantSite = c.Query("siteA")
 	q.Status = c.Query("status")
+	q.HeldOnly = c.Query("held") == "1" || strings.EqualFold(c.Query("held"), "true")
 	q.Provider = c.Query("payMethod")
 	q.SiteB = c.Query("siteB")
 	q.CreatedFrom = c.Query("createdFrom")

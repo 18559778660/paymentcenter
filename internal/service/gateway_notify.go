@@ -125,6 +125,9 @@ func (a *App) merchantSecretForOrder(order *model.Order) (string, error) {
 func shopyyNotifyPayload(order *model.Order) (orderStatus, remark string) {
 	switch order.Status {
 	case model.OrderStatusPaid:
+		if order.Held {
+			return strconv.Itoa(shopyyOrderStatusFailed), "Payment failed"
+		}
 		return strconv.Itoa(shopyyOrderStatusPaid), ""
 	default:
 		msg := strings.TrimSpace(order.ErrorMessage)

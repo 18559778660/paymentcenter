@@ -76,7 +76,13 @@ func (a *App) SiteBOrderStatusUpdate(token, orderJSON string) (SiteBOrderStatusU
 	}
 	if changed {
 		order.UpdatedAt = time.Now().UTC()
-		if err := a.store.SaveOrder(order); err != nil {
+		var err error
+		if order.Status == model.OrderStatusPaid && notifyA {
+			err = a.savePaidOrderWithHold(order)
+		} else {
+			err = a.store.SaveOrder(order)
+		}
+		if err != nil {
 			return SiteBOrderStatusUpdateResult{}, err
 		}
 		if order.Status == model.OrderStatusFailed {

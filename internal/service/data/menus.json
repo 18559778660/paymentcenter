@@ -165,6 +165,16 @@
         "sort": 1
       },
       {
+        "name": "TradeHoldList",
+        "title": "扣单列表",
+        "path": "/trade/hold",
+        "component": "/trade/hold/index",
+        "icon": "lucide:hand",
+        "authCode": "trade:hold",
+        "type": 1,
+        "sort": 2
+      },
+      {
         "name": "TradeOrderLog",
         "title": "订单日志",
         "path": "/trade/order-log",
@@ -172,7 +182,7 @@
         "icon": "lucide:file-clock",
         "authCode": "trade:orderLog",
         "type": 1,
-        "sort": 2
+        "sort": 3
       }
     ]
   },

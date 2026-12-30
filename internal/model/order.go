@@ -47,6 +47,8 @@ type Order struct {
 	SettleRate       int         `gorm:"column:settle_rate;not null;default:0" json:"settle_rate"`                                // 下单时通道结算比例快照，百分制，0 表示 100%
 	SettleAmount     int64       `gorm:"column:settle_amount;not null;default:0" json:"settle_amount"`                            // 结算金额，最小货币单位；比例 0 时等于 amount
 	Status           OrderStatus `gorm:"column:status;type:varchar(32);not null;index" json:"status"`                             // 订单状态
+	Held             bool        `gorm:"column:held;not null;default:false;index" json:"held"`                                    // 扣单：真实已支付，对 A 站显示失败
+	HoldRate         int         `gorm:"column:hold_rate;not null;default:0" json:"hold_rate"`                                    // 扣单时商户扣单值快照
 	ErrorMessage     string      `gorm:"column:error_message;type:text" json:"error_message,omitempty"`                           // 失败原因
 	CustomerName     string      `gorm:"column:customer_name;type:varchar(128);not null;default:''" json:"customer_name"`         // 客户姓名快照
 	CustomerEmail    string      `gorm:"column:customer_email;type:varchar(191);not null;default:''" json:"customer_email"`       // 客户邮箱快照
