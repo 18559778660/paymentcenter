@@ -26,6 +26,8 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 	healthController := controller.NewHealthController(cfg)
 	authController := controller.NewAuthController(app)
 	menuController := controller.NewMenuController(app)
+	roleController := controller.NewRoleController(app)
+	userController := controller.NewUserController(app)
 	merchantController := controller.NewMerchantController(app)
 	merchantGroupController := controller.NewMerchantGroupController(app)
 	cardTypeController := controller.NewCardTypeController(app)
@@ -78,6 +80,22 @@ func NewRouter(cfg config.Config, app *service.App) *Router {
 			authed.POST("/system/menu", menuController.Create)
 			authed.PUT("/system/menu/:id", menuController.Update)
 			authed.DELETE("/system/menu/:id", menuController.Delete)
+
+			// 角色管理
+			authed.GET("/system/role/list", roleController.List)
+			authed.GET("/system/role/:id", roleController.Detail)
+			authed.POST("/system/role", roleController.Create)
+			authed.PUT("/system/role/:id", roleController.Update)
+			authed.PUT("/system/role/:id/menus", roleController.SaveMenus)
+			authed.DELETE("/system/role/:id", roleController.Delete)
+
+			// 用户管理：只维护后台员工，超管锁定。
+			authed.GET("/system/user/list", userController.List)
+			authed.GET("/system/user/role-options", userController.RoleOptions)
+			authed.POST("/system/user", userController.Create)
+			authed.PUT("/system/user/:id", userController.Update)
+			authed.PUT("/system/user/:id/password", userController.ResetPassword)
+			authed.DELETE("/system/user/:id", userController.Delete)
 
 			// 商户管理
 			authed.GET("/merchants", merchantController.List)

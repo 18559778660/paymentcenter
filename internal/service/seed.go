@@ -59,9 +59,20 @@ func (a *App) SeedRBAC(adminUsername, adminPassword string) error {
 	if err != nil {
 		return err
 	}
+	operatorRole, err := a.ensureRole("operator", "运营", "运营岗位")
+	if err != nil {
+		return err
+	}
+	customerServiceRole, err := a.ensureRole("customer_service", "客服", "客服岗位")
+	if err != nil {
+		return err
+	}
 
 	seeds, err := loadMenuSeeds()
 	if err != nil {
+		return err
+	}
+	if err := a.store.DeleteOrphanRoleMenus(); err != nil {
 		return err
 	}
 	menuIDs, err := a.ensureMenus(seeds)
@@ -72,20 +83,35 @@ func (a *App) SeedRBAC(adminUsername, adminPassword string) error {
 		if err := a.store.EnsureRoleMenu(superRole.ID, menuID); err != nil {
 			return err
 		}
-		if err := a.store.EnsureRoleMenu(adminRole.ID, menuID); err != nil {
-			return err
+	}
+	// 管理员角色只在还没有任何菜单时一次性铺开，之后以角色管理里的分配为准。
+	adminMenuCount, err := a.store.CountMenusByRoleID(adminRole.ID)
+	if err != nil {
+		return err
+	}
+	if adminMenuCount == 0 {
+		for _, menuID := range menuIDs {
+			if err := a.store.EnsureRoleMenu(adminRole.ID, menuID); err != nil {
+				return err
+			}
 		}
 	}
-	// 商户角色先开放首页，后续可按业务再扩
-	if dashboard, err := a.store.FindMenuByName("Dashboard"); err == nil {
+	// 商户角色先开放首页，后续可按业务再扩。首页在菜单管理里可能已改过路由 Name。
+	if dashboard, err := a.findExistingSeedMenu("Dashboard", "/dashboard/analytics"); err == nil {
 		if err := a.ensureRoleMenuWithAncestors(merchantRole.ID, dashboard.ID); err != nil {
 			return err
 		}
 		if err := a.ensureRoleMenuWithAncestors(distributionRole.ID, dashboard.ID); err != nil {
 			return err
 		}
+		if err := a.ensureRoleMenuWithAncestors(operatorRole.ID, dashboard.ID); err != nil {
+			return err
+		}
+		if err := a.ensureRoleMenuWithAncestors(customerServiceRole.ID, dashboard.ID); err != nil {
+			return err
+		}
 	}
-	if channelAccount, err := a.store.FindMenuByName("ChannelAccount"); err == nil {
+	if channelAccount, err := a.findExistingSeedMenu("ChannelAccount", "/channel/account"); err == nil {
 		if err := a.ensureRoleMenuWithAncestors(distributionRole.ID, channelAccount.ID); err != nil {
 			return err
 		}
@@ -161,7 +187,7 @@ func (a *App) ensureMenus(seeds []menuSeed) ([]uint, error) {
 	var walk func(parentID uint, items []menuSeed) error
 	walk = func(parentID uint, items []menuSeed) error {
 		for _, item := range items {
-			menu, err := a.store.FindMenuByName(item.Name)
+			menu, err := a.findExistingSeedMenu(item.Name, item.Path)
 			if err != nil && !isNotFound(err) {
 				return err
 			}
@@ -180,6 +206,9 @@ func (a *App) ensureMenus(seeds []menuSeed) ([]uint, error) {
 					Meta:      model.JSONMap(item.Meta),
 				}
 				if err := a.store.CreateMenu(menu); err != nil {
+					return err
+				}
+				if err := a.bindMenuToDefaultRoles(menu.ID); err != nil {
 					return err
 				}
 			} else {
@@ -366,6 +395,22 @@ func (a *App) ensureStripeWordBankDirectories() error {
 }
 
 // loadMenuSeeds 读取 menus.json。只给库里还不存在的菜单做插入。
+// findExistingSeedMenu 先按路由 Name 找，找不到再按路径找。
+// 菜单管理允许改 Name，重启时不能因此再插入一份同路径菜单。
+func (a *App) findExistingSeedMenu(name, path string) (*model.Menu, error) {
+	menu, err := a.store.FindMenuByName(name)
+	if err == nil {
+		return menu, nil
+	}
+	if !isNotFound(err) {
+		return nil, err
+	}
+	if path == "" {
+		return nil, store.ErrNotFound
+	}
+	return a.store.FindMenuByPath(path)
+}
+
 func loadMenuSeeds() ([]menuSeed, error) {
 	var seeds []menuSeed
 	if err := json.Unmarshal(menusJSON, &seeds); err != nil {

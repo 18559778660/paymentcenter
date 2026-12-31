@@ -506,6 +506,33 @@ func (s *MySQLStore) GetUsersByIDs(ids []uint) ([]model.User, error) {
 	return users, err
 }
 
+// ListStaffUsers 查询后台员工账号，不含商户和分配子账号。
+func (s *MySQLStore) ListStaffUsers() ([]model.User, error) {
+	var users []model.User
+	err := s.db.Where("type = ?", model.UserTypeAdmin).Order("id ASC").Find(&users).Error
+	return users, err
+}
+
+// DeleteUser 删除后台用户。
+func (s *MySQLStore) DeleteUser(id uint) error {
+	return s.db.Delete(&model.User{}, id).Error
+}
+
+// DeleteUserRolesByUserID 删除某个用户的全部角色绑定。
+func (s *MySQLStore) DeleteUserRolesByUserID(userID uint) error {
+	return s.db.Where("user_id = ?", userID).Delete(&model.UserRole{}).Error
+}
+
+// ReplaceUserRole 把用户角色替换成指定的一个角色。
+func (s *MySQLStore) ReplaceUserRole(userID, roleID uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ?", userID).Delete(&model.UserRole{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&model.UserRole{UserID: userID, RoleID: roleID}).Error
+	})
+}
+
 // FindUserByUsername 按登录账号查询用户，登录时使用。
 func (s *MySQLStore) FindUserByUsername(username string) (*model.User, error) {
 	var user model.User
@@ -562,6 +589,19 @@ func (s *MySQLStore) CreateMenu(menu *model.Menu) error {
 func (s *MySQLStore) FindMenuByName(name string) (*model.Menu, error) {
 	var menu model.Menu
 	tx := s.db.Where("name = ?", name).Limit(1).Find(&menu)
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	if tx.RowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+	return &menu, nil
+}
+
+// FindMenuByPath 按路径查询菜单。菜单在后台改过路由 Name 时，种子用路径识别已有菜单。
+func (s *MySQLStore) FindMenuByPath(path string) (*model.Menu, error) {
+	var menu model.Menu
+	tx := s.db.Where("path = ?", path).Order("id ASC").Limit(1).Find(&menu)
 	if tx.Error != nil {
 		return nil, tx.Error
 	}
@@ -675,6 +715,112 @@ func (s *MySQLStore) ListRoles() ([]model.Role, error) {
 	var roles []model.Role
 	err := s.db.Order("id ASC").Find(&roles).Error
 	return roles, err
+}
+
+// GetRoleByID 按主键查询角色。
+func (s *MySQLStore) GetRoleByID(id uint) (*model.Role, error) {
+	var role model.Role
+	tx := s.db.Where("id = ?", id).Limit(1).Find(&role)
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	if tx.RowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+	return &role, nil
+}
+
+// SaveRole 更新角色。
+func (s *MySQLStore) SaveRole(role *model.Role) error {
+	return s.db.Save(role).Error
+}
+
+// DeleteRole 删除角色。
+func (s *MySQLStore) DeleteRole(id uint) error {
+	return s.db.Delete(&model.Role{}, id).Error
+}
+
+// ListMenuIDsByRoleID 查询角色已分配且菜单仍存在的 ID。
+func (s *MySQLStore) ListMenuIDsByRoleID(roleID uint) ([]uint, error) {
+	var ids []uint
+	err := s.db.Model(&model.RoleMenu{}).
+		Joins("JOIN menus ON menus.id = role_menus.menu_id").
+		Where("role_menus.role_id = ?", roleID).
+		Order("role_menus.menu_id ASC").
+		Pluck("role_menus.menu_id", &ids).Error
+	return ids, err
+}
+
+// ReplaceRoleMenus 用新的菜单列表替换角色原有分配。
+func (s *MySQLStore) ReplaceRoleMenus(roleID uint, menuIDs []uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("role_id = ?", roleID).Delete(&model.RoleMenu{}).Error; err != nil {
+			return err
+		}
+		if len(menuIDs) == 0 {
+			return nil
+		}
+		rows := make([]model.RoleMenu, 0, len(menuIDs))
+		seen := map[uint]struct{}{}
+		for _, menuID := range menuIDs {
+			if menuID == 0 {
+				continue
+			}
+			if _, ok := seen[menuID]; ok {
+				continue
+			}
+			seen[menuID] = struct{}{}
+			rows = append(rows, model.RoleMenu{RoleID: roleID, MenuID: menuID})
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		return tx.Create(&rows).Error
+	})
+}
+
+// ListUsersByRoleID 查询绑定了该角色的用户。
+func (s *MySQLStore) ListUsersByRoleID(roleID uint) ([]model.User, error) {
+	var users []model.User
+	err := s.db.Table("users").
+		Joins("JOIN user_roles ON user_roles.user_id = users.id").
+		Where("user_roles.role_id = ?", roleID).
+		Order("users.id ASC").
+		Find(&users).Error
+	return users, err
+}
+
+// CountMenusByRoleID 统计角色已分配且菜单仍存在的数量。
+func (s *MySQLStore) CountMenusByRoleID(roleID uint) (int64, error) {
+	var count int64
+	err := s.db.Model(&model.RoleMenu{}).
+		Joins("JOIN menus ON menus.id = role_menus.menu_id").
+		Where("role_menus.role_id = ?", roleID).
+		Count(&count).Error
+	return count, err
+}
+
+// DeleteOrphanRoleMenus 删除已经找不到菜单的角色分配记录。
+func (s *MySQLStore) DeleteOrphanRoleMenus() error {
+	return s.db.Where("menu_id NOT IN (?)", s.db.Model(&model.Menu{}).Select("id")).
+		Delete(&model.RoleMenu{}).Error
+}
+
+// CountUsersByRoleID 统计角色已绑定用户数。
+func (s *MySQLStore) CountUsersByRoleID(roleID uint) (int64, error) {
+	var count int64
+	err := s.db.Model(&model.UserRole{}).Where("role_id = ?", roleID).Count(&count).Error
+	return count, err
+}
+
+// DeleteRoleMenusByRoleID 删除角色的全部菜单分配。
+func (s *MySQLStore) DeleteRoleMenusByRoleID(roleID uint) error {
+	return s.db.Where("role_id = ?", roleID).Delete(&model.RoleMenu{}).Error
+}
+
+// DeleteUserRolesByRoleID 删除角色的全部用户绑定。
+func (s *MySQLStore) DeleteUserRolesByRoleID(roleID uint) error {
+	return s.db.Where("role_id = ?", roleID).Delete(&model.UserRole{}).Error
 }
 
 // CreateMerchant 插入商户资料。

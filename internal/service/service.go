@@ -27,12 +27,17 @@ type Store interface {
 	GetUserByID(id uint) (*model.User, error)
 	GetUsersByIDs(ids []uint) ([]model.User, error)
 	FindUserByUsername(username string) (*model.User, error)
+	ListStaffUsers() ([]model.User, error)
+	DeleteUser(id uint) error
+	DeleteUserRolesByUserID(userID uint) error
+	ReplaceUserRole(userID, roleID uint) error
 	CreateRole(role *model.Role) error
 	FindRoleByCode(code string) (*model.Role, error)
 	ListRolesByUserID(userID uint) ([]model.Role, error)
 	EnsureUserRole(userID, roleID uint) error
 	CreateMenu(menu *model.Menu) error
 	FindMenuByName(name string) (*model.Menu, error)
+	FindMenuByPath(path string) (*model.Menu, error)
 	GetMenuByID(id uint) (*model.Menu, error)
 	ListMenus() ([]model.Menu, error)
 	ListAllMenus() ([]model.Menu, error)
@@ -45,6 +50,17 @@ type Store interface {
 	EnsureRoleMenu(roleID, menuID uint) error
 	ListMenusByUserID(userID uint) ([]model.Menu, error)
 	ListRoles() ([]model.Role, error)
+	GetRoleByID(id uint) (*model.Role, error)
+	SaveRole(role *model.Role) error
+	DeleteRole(id uint) error
+	ListMenuIDsByRoleID(roleID uint) ([]uint, error)
+	ReplaceRoleMenus(roleID uint, menuIDs []uint) error
+	ListUsersByRoleID(roleID uint) ([]model.User, error)
+	CountMenusByRoleID(roleID uint) (int64, error)
+	DeleteOrphanRoleMenus() error
+	CountUsersByRoleID(roleID uint) (int64, error)
+	DeleteRoleMenusByRoleID(roleID uint) error
+	DeleteUserRolesByRoleID(roleID uint) error
 	CreateMerchant(m *model.Merchant) error
 	SaveMerchant(m *model.Merchant) error
 	GetMerchantByID(id uint) (*model.Merchant, error)
