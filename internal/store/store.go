@@ -349,16 +349,18 @@ func (s *MySQLStore) CountOrdersByStatus() ([]OrderStatusCount, error) {
 
 // PaidOrderHomeRow 首页统计用的已支付订单字段。
 type PaidOrderHomeRow struct {
-	Amount    int64     `gorm:"column:amount"`
-	Currency  string    `gorm:"column:currency"`
-	UpdatedAt time.Time `gorm:"column:updated_at"`
+	Amount      int64     `gorm:"column:amount"`
+	Currency    string    `gorm:"column:currency"`
+	BillCountry string    `gorm:"column:bill_country"`
+	ShipCountry string    `gorm:"column:ship_country"`
+	UpdatedAt   time.Time `gorm:"column:updated_at"`
 }
 
-// ListPaidOrdersForHome 列出已支付订单的金额、币种、支付时间。
+// ListPaidOrdersForHome 列出已支付订单的金额、币种、国家和支付时间。
 func (s *MySQLStore) ListPaidOrdersForHome() ([]PaidOrderHomeRow, error) {
 	var rows []PaidOrderHomeRow
 	err := s.db.Model(&model.Order{}).
-		Select("amount, currency, updated_at").
+		Select("amount, currency, bill_country, ship_country, updated_at").
 		Where("status = ?", model.OrderStatusPaid).
 		Find(&rows).Error
 	return rows, err

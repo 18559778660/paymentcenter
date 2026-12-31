@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log"
 
 	"paymentcenter/internal/model"
 	"paymentcenter/internal/store"
@@ -41,7 +42,9 @@ type menuSeed struct {
 	Children  []menuSeed             `json:"children"`  // 子菜单
 }
 
-// SeedRBAC 启动时幂等初始化角色、菜单、默认管理员。已存在的数据不会覆盖。
+// SeedRBAC 启动时幂等初始化角色、菜单、默认管理员。
+// 已有菜单不会整表覆盖，菜单管理里改过的标题、图标、meta 会保留。
+// 种子里已经改成单页的旧目录会在启动时收拢，例如首页不再保留 Analytics 子菜单。
 func (a *App) SeedRBAC(adminUsername, adminPassword string) error {
 	superRole, err := a.ensureRole("super", "超级管理员", "拥有全部权限")
 	if err != nil {
@@ -73,6 +76,9 @@ func (a *App) SeedRBAC(adminUsername, adminPassword string) error {
 		return err
 	}
 	if err := a.store.DeleteOrphanRoleMenus(); err != nil {
+		return err
+	}
+	if err := a.reconcileRetiredSeedLeaves(seeds); err != nil {
 		return err
 	}
 	menuIDs, err := a.ensureMenus(seeds)
@@ -389,6 +395,109 @@ func (a *App) ensureStripeWordBankDirectories() error {
 			UpdatedBy:  "system",
 		}); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// reconcileRetiredSeedLeaves 收拢种子里已经改成单页的旧目录。
+// 旧库可能还留着目录和同路径子菜单；启动时删掉这条旧子菜单，角色绑定转到保留的页面。
+// 菜单管理后来加的其他子菜单会留下，这时不改这条目录。
+func (a *App) reconcileRetiredSeedLeaves(seeds []menuSeed) error {
+	all, err := a.store.ListAllMenus()
+	if err != nil {
+		return err
+	}
+	childrenByParent := map[uint][]model.Menu{}
+	for _, menu := range all {
+		childrenByParent[menu.ParentID] = append(childrenByParent[menu.ParentID], menu)
+	}
+
+	var walk func(items []menuSeed) error
+	walk = func(items []menuSeed) error {
+		for _, item := range items {
+			if len(item.Children) > 0 {
+				if err := walk(item.Children); err != nil {
+					return err
+				}
+				continue
+			}
+			if item.Type != model.MenuTypeMenu || item.Path == "" {
+				continue
+			}
+			menu, err := a.findExistingSeedMenu(item.Name, item.Path)
+			if err != nil {
+				if isNotFound(err) {
+					continue
+				}
+				return err
+			}
+			children := childrenByParent[menu.ID]
+			retired := make([]model.Menu, 0)
+			kept := 0
+			for _, child := range children {
+				if child.Path == item.Path && len(childrenByParent[child.ID]) == 0 {
+					retired = append(retired, child)
+					continue
+				}
+				kept++
+			}
+			if kept > 0 {
+				continue
+			}
+			for _, child := range retired {
+				if err := a.moveRoleMenus(child.ID, menu.ID); err != nil {
+					return err
+				}
+				if err := a.store.DeleteRoleMenusByMenuID(child.ID); err != nil {
+					return err
+				}
+				if err := a.store.DeleteMenu(child.ID); err != nil {
+					return err
+				}
+				log.Printf("seed: retired menu %s %s, kept %s", child.Name, child.Path, menu.Name)
+			}
+			// 只收拢旧目录。已经是菜单的记录保留菜单管理里改过的路径。
+			if len(retired) == 0 && menu.Type == model.MenuTypeMenu {
+				continue
+			}
+			menu.Type = model.MenuTypeMenu
+			menu.Path = item.Path
+			if item.Component != "" {
+				menu.Component = item.Component
+			}
+			if menu.AuthCode == "" && item.AuthCode != "" {
+				menu.AuthCode = item.AuthCode
+			}
+			if err := a.store.SaveMenu(menu); err != nil {
+				return err
+			}
+			log.Printf("seed: upgraded menu %s to %s", menu.Name, item.Path)
+		}
+		return nil
+	}
+	return walk(seeds)
+}
+
+// moveRoleMenus 把旧菜单上的角色绑定转到保留菜单。
+func (a *App) moveRoleMenus(fromID, toID uint) error {
+	roles, err := a.store.ListRoles()
+	if err != nil {
+		return err
+	}
+	for _, role := range roles {
+		menuIDs, err := a.store.ListMenuIDsByRoleID(role.ID)
+		if err != nil {
+			return err
+		}
+		for _, menuID := range menuIDs {
+			if menuID != fromID {
+				continue
+			}
+			if err := a.store.EnsureRoleMenu(role.ID, toID); err != nil {
+				return err
+			}
+			break
 		}
 	}
 	return nil
