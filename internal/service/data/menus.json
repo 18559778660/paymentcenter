@@ -2,29 +2,15 @@
   {
     "name": "Dashboard",
     "title": "首页",
-    "path": "/dashboard",
+    "path": "/dashboard/analytics",
+    "component": "/dashboard/analytics/index",
     "icon": "lucide:home",
-    "type": 0,
+    "authCode": "dashboard:analytics",
+    "type": 1,
     "sort": -1,
     "meta": {
-      "hideChildrenInMenu": true
-    },
-    "children": [
-      {
-        "name": "Analytics",
-        "title": "首页",
-        "path": "/dashboard/analytics",
-        "component": "/dashboard/analytics/index",
-        "icon": "lucide:home",
-        "authCode": "dashboard:view",
-        "type": 1,
-        "sort": 1,
-        "meta": {
-          "hideInMenu": true,
-          "affixTab": true
-        }
-      }
-    ]
+      "affixTab": true
+    }
   },
   {
     "name": "BasicConfig",

@@ -77,11 +77,11 @@ func (a *App) SeedRBAC(adminUsername, adminPassword string) error {
 		}
 	}
 	// 商户角色先开放首页，后续可按业务再扩
-	if analytics, err := a.store.FindMenuByName("Analytics"); err == nil {
-		if err := a.ensureRoleMenuWithAncestors(merchantRole.ID, analytics.ID); err != nil {
+	if dashboard, err := a.store.FindMenuByName("Dashboard"); err == nil {
+		if err := a.ensureRoleMenuWithAncestors(merchantRole.ID, dashboard.ID); err != nil {
 			return err
 		}
-		if err := a.ensureRoleMenuWithAncestors(distributionRole.ID, analytics.ID); err != nil {
+		if err := a.ensureRoleMenuWithAncestors(distributionRole.ID, dashboard.ID); err != nil {
 			return err
 		}
 	}
